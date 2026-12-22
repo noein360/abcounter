@@ -1,0 +1,142 @@
+package com.noein360.abcounter
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.os.VibrationEffect
+import android.os.VibratorManager
+import android.view.WindowManager
+import android.webkit.JavascriptInterface
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.health.connect.client.PermissionController
+import androidx.lifecycle.lifecycleScope
+import androidx.webkit.WebViewAssetLoader
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+
+/**
+ * 画面は Web アプリ（assets/index.html）をそのまま使う。
+ * Android でしかできないこと（バイブ、画面を消さない、ウィジェット、通知、Google Health）は
+ * window.AbNative から呼べるようにしている。
+ */
+class MainActivity : ComponentActivity() {
+    private lateinit var web: WebView
+
+    private val notifyPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    private val healthPermission =
+        registerForActivityResult(PermissionController.createRequestPermissionResultContract()) { granted ->
+            val ok = granted.containsAll(Health.PERMISSIONS)
+            Toast.makeText(this, if (ok) "Google Health と連携した" else "Google Health との連携は許可されなかった", Toast.LENGTH_SHORT).show()
+            pushHealthStatus()
+        }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        web = WebView(this)
+        setContentView(web)
+        // 画面の上下（ステータスバーなど）に中身が潜らないようにする
+        ViewCompat.setOnApplyWindowInsetsListener(web) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+        web.setBackgroundColor(0xFF111418.toInt())
+
+        // https://appassets.androidplatform.net/assets/ でアプリ内のファイルを開く（センサーが使える https 扱いになる）
+        val loader = WebViewAssetLoader.Builder()
+            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .build()
+        web.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+                loader.shouldInterceptRequest(request.url)
+            override fun onPageFinished(view: WebView, url: String) = pushHealthStatus()
+        }
+        web.settings.javaScriptEnabled = true
+        web.settings.domStorageEnabled = true
+        web.settings.mediaPlaybackRequiresUserGesture = false
+        web.addJavascriptInterface(Bridge(), "AbNative")
+        web.loadUrl("https://appassets.androidplatform.net/assets/index.html")
+
+        Reminder.ensureChannel(this)
+        Reminder.schedule(this)
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) notifyPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        AbWidget.updateAll(this)
+    }
+
+    /** 画面に、Google Health と連携できるか・しているかを伝える */
+    private fun pushHealthStatus() {
+        lifecycleScope.launch {
+            val status = when {
+                !Health.available(this@MainActivity) -> "unavailable"
+                Health.granted(this@MainActivity) -> "granted"
+                else -> "not_granted"
+            }
+            web.evaluateJavascript("window.onHealthStatus && window.onHealthStatus('$status')", null)
+        }
+    }
+
+    inner class Bridge {
+        @JavascriptInterface
+        fun vibrate(patternJson: String) {
+            val arr = runCatching { JSONArray(patternJson) }.getOrNull() ?: return
+            // Web の [鳴る, 止まる, 鳴る, ...] を Android の [待つ, 鳴る, 止まる, ...] にする
+            val timings = LongArray(arr.length() + 1) { if (it == 0) 0L else arr.optLong(it - 1) }
+            if (timings.size < 2) return
+            val vib = getSystemService(VibratorManager::class.java).defaultVibrator
+            vib.vibrate(VibrationEffect.createWaveform(timings, -1))
+        }
+
+        @JavascriptInterface
+        fun keepScreenOn(on: Boolean) = runOnUiThread {
+            if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+
+        @JavascriptInterface
+        fun onLogChanged(logJson: String, weekGoal: Int) {
+            val ctx = this@MainActivity
+            Store.save(ctx, logJson, weekGoal)
+            AbWidget.updateAll(ctx)
+            if (Store.summary(ctx).doneToday) Reminder.cancelShown(ctx)
+        }
+
+        @JavascriptInterface
+        fun recordSession(startMs: Double, endMs: Double, repsJson: String) {
+            val reps = runCatching {
+                val a = JSONArray(repsJson); List(a.length()) { a.getInt(it) }
+            }.getOrDefault(emptyList())
+            if (reps.isEmpty()) return
+            lifecycleScope.launch {
+                val ok = runCatching {
+                    Health.recordSession(this@MainActivity, startMs.toLong(), endMs.toLong(), reps)
+                }.getOrDefault(false)
+                if (ok) Toast.makeText(this@MainActivity, "Google Health に記録した", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        @JavascriptInterface
+        fun requestHealthPermission() = runOnUiThread {
+            if (Health.available(this@MainActivity)) healthPermission.launch(Health.PERMISSIONS)
+            else Toast.makeText(this@MainActivity, "ヘルスコネクトが使えない", Toast.LENGTH_SHORT).show()
+        }
+    }
+}

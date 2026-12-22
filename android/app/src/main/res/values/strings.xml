@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">腹筋カウンター</string>
+    <string name="widget_desc">今週の達成と、今日やったか</string>
+</resources>

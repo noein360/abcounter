@@ -10,3 +10,24 @@
 ## うまく動かないとき
 
 - バイブが鳴らない：Android の設定で「タッチフィードバック」のバイブを有効にする（これがオフだと、ブラウザのバイブも鳴らなかった）
+
+## Android アプリ（android/）
+
+Web アプリの画面をそのまま WebView で使い、Android でしかできないことを足したもの。
+
+- ホーム画面のウィジェット（今週の達成・連続の週・今日やったか）
+- 毎日20時の通知。その日もうやっていたら鳴らさない
+- 終わるたびに、ヘルスコネクト経由で Google Health に筋トレの記録を残す（連携を許可したとき）
+- バイブと画面の点灯はアプリ側で行う
+
+ビルド（JDK 21 と Android SDK を `C:\Users\noein\Android` に置いている）：
+
+```
+cd android
+set JAVA_HOME=C:\Users\noein\Android\jdk
+set ANDROID_HOME=C:\Users\noein\Android\sdk
+C:\Users\noein\Android\gradle-9.9.4\bin\gradle assembleDebug
+```
+
+ビルドのたびに、リポジトリ直下の index.html がアプリの中にコピーされる。
+デバッグ用の署名鍵（`%USERPROFILE%\.android\debug.keystore`）が変わると上書き更新できなくなるので、消さない。
