@@ -33,6 +33,7 @@
   .history { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
   .history div { display: flex; justify-content: space-between; border-bottom: 1px solid var(--line); padding: 6px 0; }
   .history span:last-child { color: var(--sub); }
+  .history .day { cursor: pointer; }
   details summary { color: var(--sub); cursor: pointer; }
   canvas { width: 100%; height: 120px; background: var(--bg); border-radius: 8px; display: block; }
   .meter { font-variant-numeric: tabular-nums; color: var(--sub); font-size: 14px; }
@@ -98,6 +99,7 @@
   <div class="panel">
     <div style="margin-bottom:6px;color:var(--sub);font-size:14px">記録</div>
     <div class="history" id="history"></div>
+    <div style="font-size:12px;color:var(--sub);margin-top:6px">日付をタップすると、その日の記録だけ消せる</div>
     <div class="row" style="margin-top:10px">
       <button class="sub" id="share">記録を共有</button>
       <button class="sub" id="clear">記録を消す</button>
@@ -254,8 +256,14 @@ function renderHistory() {
   $('history').innerHTML = days.length ? days.map(d => {
     const reps = byDay.get(d);
     const wd = '日月火水木金土'[new Date(d + 'T00:00').getDay()];
-    return `<div><span>${d.slice(5).replace('-', '/')}（${wd}）</span><span>${reps.join('・')}回（計${reps.reduce((a, b) => a + b, 0)}回）</span></div>`;
+    return `<div class="day" data-date="${d}"><span>${d.slice(5).replace('-', '/')}（${wd}）</span><span>${reps.join('・')}回（計${reps.reduce((a, b) => a + b, 0)}回）</span></div>`;
   }).join('') : '<div><span>まだ記録がない</span><span></span></div>';
+  $('history').querySelectorAll('.day').forEach(el => el.addEventListener('click', () => {
+    const d = el.dataset.date;
+    if (!confirm(`${d.slice(5).replace('-', '/')} の記録を消す？（元に戻せない）`)) return;
+    saveLog(loadLog().filter(e => e.date !== d));
+    renderHistory();
+  }));
   const now = new Date();
   $('today').textContent = `${now.getMonth() + 1}/${now.getDate()}`;
 }
@@ -499,6 +507,7 @@ async function runSession() {
   }
 }
 
+const MAX_SWING = 90;
 function countSet(target, swing) {
   // 伸びる方向（基準から離れる向き）に swing 度以上動き、
   // そこから swing 度以上戻ったら1回。姿勢やスマホの位置が少しずれても数えられる。
@@ -513,7 +522,10 @@ function countSet(target, swing) {
       } else {
         peak = Math.max(peak, angle);
         const now = performance.now();
-        if (angle < peak - swing && now - lastRep > 700) {
+        if (angle < peak - swing && peak - low > MAX_SWING) {
+          // 90度を超える動きは、ポケットから出し入れした動きとみなして数えない
+          up = false; low = angle;
+        } else if (angle < peak - swing && now - lastRep > 700) {
           range = Math.max(range, peak - low);
           up = false; low = angle; lastRep = now; reps++;
           show(null, reps); V.rep(reps);
