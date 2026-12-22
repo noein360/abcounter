@@ -83,8 +83,8 @@
     <div class="meter" id="meter" style="margin-top:8px">今の設定：伸びた判定 25度／戻った判定 10度</div>
     <details style="margin-top:10px">
       <summary>手で数字を変える</summary>
-      <div class="row" style="margin-top:8px"><label>伸びた判定（度）</label><input id="hi" type="number" min="5" max="90" value="25"></div>
-      <div class="row" style="margin-top:8px"><label>戻った判定（度）</label><input id="lo" type="number" min="1" max="60" value="10"></div>
+      <div class="row" style="margin-top:8px"><label>1回と数える振れ幅（度）</label><input id="swing" type="number" min="5" max="90" value="15"></div>
+      <p style="font-size:12px;color:var(--sub);margin:6px 0 0">伸びる方向にこの角度以上動いて、そこからこの角度以上戻ったら1回。数え漏れが多ければ小さく、数えすぎるなら大きくする。</p>
     </details>
     <div style="margin-top:10px"><button class="sub" id="test">バイブを試す</button></div>
   </div>
@@ -105,7 +105,7 @@ const KEY = 'abcounter.v1';
 const SETTINGS = 'abcounter.settings.v1';
 
 // ---------- 設定と記録の保存 ----------
-const settingIds = ['target', 'sets', 'rest', 'hi', 'lo'];
+const settingIds = ['target', 'sets', 'rest', 'swing'];
 function loadSettings() {
   try {
     const s = JSON.parse(localStorage.getItem(SETTINGS) || '{}');
@@ -196,6 +196,20 @@ function stopSensor() {
   onAngle = null;
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+// スマホの向きが0.6秒ほど変わらなくなるまで待つ（最大3秒）
+async function waitStill() {
+  const angleBetween = (a, b) => {
+    const n = Math.hypot(...a) * Math.hypot(...b);
+    return n ? Math.acos(Math.max(-1, Math.min(1, (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / n))) * 180 / Math.PI : 0;
+  };
+  let ref = grav.slice(), since = performance.now();
+  const until = performance.now() + 3000;
+  while (performance.now() < until && !(session && session.stop)) {
+    await sleep(100);
+    if (angleBetween(grav, ref) > 3) { ref = grav.slice(); since = performance.now(); }
+    else if (performance.now() - since > 600) return;
+  }
+}
 async function waitForGravity() {
   for (let i = 0; i < 40 && !grav; i++) await sleep(50);
   if (!grav) throw new Error('センサーの値が来ない（https で開いているか確認）');
@@ -216,9 +230,9 @@ document.addEventListener('visibilitychange', () => {
 // 2. 10秒のあいだに2回転がす
 // 3. いちばん伸びたときの角度から、判定の角度を決める
 function showThresholds() {
-  $('meter').textContent = `今の設定：伸びた判定 ${$('hi').value}度／戻った判定 ${$('lo').value}度`;
+  $('meter').textContent = `今の設定：振れ幅 ${$('swing').value}度で1回`;
 }
-['hi', 'lo'].forEach(id => $(id).addEventListener('change', showThresholds));
+$('swing').addEventListener('change', showThresholds);
 
 $('calib').addEventListener('click', async () => {
   session = { stop: false };
@@ -230,6 +244,7 @@ $('calib').addEventListener('click', async () => {
     show('ポケットに入れて構える', 5, 'ブッと鳴ったら2回転がす');
     for (let t = 5; t > 0 && !session.stop; t--) { show(null, t); await sleep(1000); }
     if (session.stop) return;
+    await waitStill();
     base = grav.slice();
     V.go();
     let max = 0;
@@ -241,12 +256,11 @@ $('calib').addEventListener('click', async () => {
       buzz([100, 100, 100, 100, 100]);
       message = `傾きが小さすぎた（最大 ${max.toFixed(0)}度）。スマホが太ももの上で動かないように、前ポケットの奥まで入れてやり直して`;
     } else {
-      const hi = Math.round(max * 0.6);
-      const lo = Math.max(3, Math.min(Math.round(max * 0.25), hi - 5));
-      $('hi').value = hi; $('lo').value = lo;
+      const swing = Math.max(8, Math.round(max * 0.5));
+      $('swing').value = swing;
       saveSettings();
       V.allDone();
-      message = `調整できた。いちばん伸びたとき ${max.toFixed(0)}度 → 伸びた判定 ${hi}度／戻った判定 ${lo}度にした`;
+      message = `調整できた。いちばん伸びたとき ${max.toFixed(0)}度 → 振れ幅 ${swing}度で1回と数える`;
     }
   } catch (err) {
     message = err.message;
@@ -282,7 +296,7 @@ async function runSession() {
   const target = Math.max(1, +$('target').value || 10);
   const sets = Math.max(1, +$('sets').value || 3);
   const rest = Math.max(10, +$('rest').value || 90);
-  const hi = +$('hi').value || 25, lo = +$('lo').value || 10;
+  const swing = +$('swing').value || 15;
   const done = [];
   session = { stop: false };
   $('run').classList.add('on');
@@ -295,10 +309,12 @@ async function runSession() {
       show('ポケットに入れて構える', wait, `${s} / ${sets} セット`);
       for (let t = wait; t > 0 && !session.stop; t--) { show(null, t); await sleep(1000); }
       if (session.stop) break;
+      show('止まるのを待つ', '…');
+      await waitStill();
       base = grav.slice();
       V.go();
       show('転がす', 0);
-      const reps = await countSet(target, hi, lo);
+      const reps = await countSet(target, swing);
       if (reps > 0) { done.push(reps); recordSet(reps); }
       if (session.stop) break;
       if (s < sets) {
@@ -320,17 +336,24 @@ async function runSession() {
   }
 }
 
-function countSet(target, hi, lo) {
+function countSet(target, swing) {
+  // 伸びる方向（基準から離れる向き）に swing 度以上動き、
+  // そこから swing 度以上戻ったら1回。姿勢やスマホの位置が少しずれても数えられる。
   return new Promise(resolve => {
-    let reps = 0, extended = false, lastRep = 0;
+    let reps = 0, up = false, low = Infinity, peak = -Infinity, lastRep = 0;
     onAngle = angle => {
       if (session.stop) { onAngle = null; resolve(reps); return; }
-      const now = performance.now();
-      if (!extended && angle > hi) extended = true;
-      else if (extended && angle < lo && now - lastRep > 700) {
-        extended = false; lastRep = now; reps++;
-        show(null, reps); V.rep();
-        if (reps >= target) { onAngle = null; setTimeout(() => resolve(reps), 300); }
+      if (!up) {
+        low = Math.min(low, angle);
+        if (angle > low + swing) { up = true; peak = angle; }
+      } else {
+        peak = Math.max(peak, angle);
+        const now = performance.now();
+        if (angle < peak - swing && now - lastRep > 700) {
+          up = false; low = angle; lastRep = now; reps++;
+          show(null, reps); V.rep();
+          if (reps >= target) { onAngle = null; setTimeout(() => resolve(reps), 300); }
+        }
       }
     };
     // 長押しで止めたとき用
