@@ -154,7 +154,7 @@ function historyText() {
 // ---------- バイブ ----------
 const buzz = p => { try { navigator.vibrate && navigator.vibrate(p); } catch {} };
 const V = {
-  rep: () => buzz(80),
+  rep: n => buzz(n % 5 === 0 ? [250, 120, 250] : 250),  // 5回ごとに2回震える
   go: () => buzz([60, 80, 60]),
   setDone: () => buzz([500, 150, 500]),
   restEnd: () => buzz([200, 100, 200, 100, 200]),
@@ -351,7 +351,7 @@ function countSet(target, swing) {
         const now = performance.now();
         if (angle < peak - swing && now - lastRep > 700) {
           up = false; low = angle; lastRep = now; reps++;
-          show(null, reps); V.rep();
+          show(null, reps); V.rep(reps);
           if (reps >= target) { onAngle = null; setTimeout(() => resolve(reps), 300); }
         }
       }
