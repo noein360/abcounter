@@ -54,6 +54,20 @@
     align-items: center; justify-content: center; gap: 18px; user-select: none; -webkit-user-select: none;
     touch-action: none; }
   #run.on { display: flex; }
+  #run { z-index: 10; }
+
+  /* 使い方 */
+  #guide { position: fixed; inset: 0; background: rgba(0,0,0,.75); display: none; z-index: 5;
+    align-items: center; justify-content: center; padding: 20px; }
+  #guide.on { display: flex; }
+  #guide .box { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 18px;
+    width: 100%; max-width: 420px; }
+  #guide h2 { font-size: 18px; margin: 0 0 10px; }
+  #guide .body { font-size: 15px; line-height: 1.7; min-height: 210px; }
+  #guide .body ol { padding-left: 1.3em; margin: 0; }
+  #guide .pager { text-align: center; color: var(--sub); font-size: 13px; margin: 10px 0; }
+  #guide .row button { flex: 1; }
+  header a { color: var(--sub); font-size: 14px; text-decoration: underline; cursor: pointer; }
   #run .state { font-size: 22px; color: var(--sub); }
   #run .count { font-size: 160px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
   #run .set { font-size: 20px; color: var(--sub); }
@@ -65,7 +79,7 @@
 <body>
 <header>
   <h1>腹筋カウンター</h1>
-  <small id="today"></small>
+  <span><a id="guideOpen">使い方</a>　<small id="today"></small></span>
 </header>
 <main>
   <div id="notice"></div>
@@ -127,6 +141,18 @@
     <button class="sub" id="healthBtn">Google Health と連携する</button>
   </div>
 </main>
+
+<div id="guide">
+  <div class="box">
+    <h2 id="gTitle"></h2>
+    <div class="body" id="gBody"></div>
+    <div class="pager" id="gPager"></div>
+    <div class="row">
+      <button class="sub" id="gBack">戻る</button>
+      <button id="gNext">次へ</button>
+    </div>
+  </div>
+</div>
 
 <div id="run">
   <div class="state" id="rState">構えて待つ</div>
@@ -590,6 +616,51 @@ $('share').addEventListener('click', async () => {
 $('clear').addEventListener('click', () => {
   if (confirm('記録を全部消す？（元に戻せない）')) { saveLog([]); renderHistory(); }
 });
+
+// ---------- 使い方 ----------
+const GUIDE = [
+  ['このアプリについて', `
+    <p style="margin-top:0">スマホをズボンの前ポケットに入れて転がすと、腰の傾きで回数を数える。</p>
+    <p>1回ごとに「ブッ」とバイブ＋「ピッ」と音。5回ごとに「ブブッ」。画面を見なくていい。</p>`],
+  ['最初に一度だけ：調整', `
+    <ol>
+      <li>下のほうの「調整」にある <b>自動で調整する</b> を押す</li>
+      <li>5秒のあいだにポケットに入れて、膝をついて構える</li>
+      <li>ブッと鳴ったら、10秒のあいだに2回転がす</li>
+      <li>終わると、1回と数える角度が決まる</li>
+    </ol>
+    <p>数え漏れや数えすぎが多いときは、これをやり直す。</p>`],
+  ['トレーニング', `
+    <ol>
+      <li>回数・セット数・休みを決めて <b>はじめる</b>（ホーム画面のウィジェットをタップしても始まる）</li>
+      <li>8秒のあいだにポケットに入れて構える（2セット目からは3秒）</li>
+      <li>ブッと鳴ったら転がす</li>
+      <li>目標の回数で終わり。休みのカウントのあと、次のセット</li>
+    </ol>`],
+  ['やめるとき・記録', `
+    <p style="margin-top:0">途中でやめるときは、画面を <b>1.5秒長押し</b>。ポケットの中で触れても止まらないようにしてある。</p>
+    <p>記録は自動で残る。日付をタップすると、その日の記録だけ消せる。</p>
+    <p>週の目標を達成した週が続くと「連続」が増える。アプリでは、まだやっていない日の20時に通知が来る。</p>
+    <p>この説明は、右上の「使い方」からいつでも見られる。</p>`],
+];
+let guidePage = 0;
+function showGuide(i) {
+  guidePage = i;
+  $('gTitle').textContent = GUIDE[i][0];
+  $('gBody').innerHTML = GUIDE[i][1];
+  $('gPager').textContent = `${i + 1} / ${GUIDE.length}`;
+  $('gBack').style.visibility = i === 0 ? 'hidden' : 'visible';
+  $('gNext').textContent = i === GUIDE.length - 1 ? 'はじめよう' : '次へ';
+  $('guide').classList.add('on');
+}
+$('gBack').addEventListener('click', () => showGuide(Math.max(0, guidePage - 1)));
+$('gNext').addEventListener('click', () => {
+  if (guidePage < GUIDE.length - 1) { showGuide(guidePage + 1); return; }
+  $('guide').classList.remove('on');
+  localStorage.setItem('abcounter.guide.v1', '1');
+});
+$('guideOpen').addEventListener('click', () => showGuide(0));
+if (!localStorage.getItem('abcounter.guide.v1')) showGuide(0);
 
 loadSettings();
 showThresholds();
