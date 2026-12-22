@@ -33,6 +33,12 @@ import org.json.JSONArray
  */
 class MainActivity : ComponentActivity() {
     private lateinit var web: WebView
+    private var pageReady = false
+    private var pendingAutoStart = false
+
+    companion object {
+        const val EXTRA_AUTOSTART = "autostart"
+    }
 
     private val notifyPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -69,7 +75,11 @@ class MainActivity : ComponentActivity() {
         web.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
                 loader.shouldInterceptRequest(request.url)
-            override fun onPageFinished(view: WebView, url: String) = pushHealthStatus()
+            override fun onPageFinished(view: WebView, url: String) {
+                pageReady = true
+                pushHealthStatus()
+                if (pendingAutoStart) autoStart()
+            }
         }
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
@@ -77,11 +87,27 @@ class MainActivity : ComponentActivity() {
         web.addJavascriptInterface(Bridge(), "AbNative")
         web.loadUrl("https://appassets.androidplatform.net/assets/index.html")
 
+        pendingAutoStart = intent?.getBooleanExtra(EXTRA_AUTOSTART, false) == true
+
         Reminder.ensureChannel(this)
         Reminder.schedule(this)
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) notifyPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    // アプリが開いたままのときにウィジェットをタップした場合
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_AUTOSTART, false)) {
+            pendingAutoStart = true
+            if (pageReady) autoStart()
+        }
+    }
+
+    private fun autoStart() {
+        pendingAutoStart = false
+        web.evaluateJavascript("window.autoStart && window.autoStart()", null)
     }
 
     override fun onResume() {

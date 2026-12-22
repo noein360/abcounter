@@ -533,6 +533,8 @@ function recordSet(reps, range) {
 }
 
 $('start').addEventListener('click', () => { unlockAudio(); saveSettings(); runSession(); });
+// ウィジェットをタップして開いたときに、アプリから呼ばれる
+window.autoStart = () => { if (!session) { unlockAudio(); saveSettings(); runSession(); } };
 
 // 長押し（1.5秒）で終了
 let holdTimer = null, holdStart = 0, holdRaf = 0;

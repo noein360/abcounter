@@ -28,18 +28,23 @@ class AbWidget : AppWidgetProvider() {
         private fun views(context: Context): RemoteViews {
             val s = Store.summary(context)
             val v = RemoteViews(context.packageName, R.layout.widget)
-            v.setTextViewText(R.id.week, "今週 ${s.weekDone} / ${s.goal} 日")
-            v.setTextViewText(R.id.streak, if (s.streak > 0) "${s.streak}週つづけて達成" else "")
-            v.setTextViewText(R.id.today, if (s.doneToday) "今日はやった" else "今日はまだ")
-            v.setInt(R.id.today, "setBackgroundResource",
-                if (s.doneToday) R.drawable.pill_on else R.drawable.pill_off)
-            v.setTextColor(R.id.today, if (s.doneToday) 0xFF0B0D10.toInt() else 0xFFE8ECF1.toInt())
+            v.setTextViewText(R.id.week, "${s.weekDone}/${s.goal}")
+            val todayIndex = java.time.LocalDate.now().dayOfWeek.value - 1  // 月=0
             DOTS.forEachIndexed { i, id ->
-                v.setInt(id, "setBackgroundResource", if (s.week[i]) R.drawable.dot_on else R.drawable.dot_off)
+                val bg = when {
+                    s.week[i] -> R.drawable.dot_on
+                    i == todayIndex -> R.drawable.dot_today  // 今日まだ：オレンジの枠
+                    else -> R.drawable.dot_off
+                }
+                v.setInt(id, "setBackgroundResource", bg)
                 v.setTextColor(id, if (s.week[i]) 0xFF0B0D10.toInt() else 0xFF9AA5B1.toInt())
             }
+            // タップしたら、アプリを開いてそのまま始める
+            val start = Intent(context, MainActivity::class.java)
+                .putExtra(MainActivity.EXTRA_AUTOSTART, true)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             val open = PendingIntent.getActivity(
-                context, 1, Intent(context, MainActivity::class.java),
+                context, 1, start,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
             v.setOnClickPendingIntent(R.id.root, open)
