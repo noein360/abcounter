@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111418">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<title>腹筋カウンター</title>
+<style>
+  :root {
+    --bg: #111418; --panel: #1b2027; --line: #2a313b; --text: #e8ecf1; --sub: #9aa5b1;
+    --accent: #4fb3a9; --warn: #e0a84f; --danger: #d9655b;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font-family: system-ui, -apple-system, "Noto Sans JP", sans-serif; }
+  body { display: flex; flex-direction: column; }
+  header { padding: 14px 16px 6px; display: flex; align-items: baseline; justify-content: space-between; }
+  header h1 { font-size: 18px; margin: 0; font-weight: 600; }
+  header small { color: var(--sub); }
+  main { flex: 1; padding: 8px 16px 24px; display: flex; flex-direction: column; gap: 14px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+  .row { display: flex; gap: 10px; align-items: center; }
+  .row label { flex: 1; color: var(--sub); font-size: 14px; }
+  .row input[type=number] { width: 76px; font-size: 18px; padding: 6px 8px; border-radius: 8px;
+    border: 1px solid var(--line); background: var(--bg); color: var(--text); text-align: right; }
+  button { font: inherit; border: 0; border-radius: 12px; padding: 14px; color: #0b0d10; background: var(--accent);
+    font-size: 18px; font-weight: 700; width: 100%; }
+  button.sub { background: var(--line); color: var(--text); font-weight: 500; font-size: 15px; padding: 10px; }
+  .big { font-size: 96px; font-weight: 800; text-align: center; line-height: 1; font-variant-numeric: tabular-nums; }
+  .center { text-align: center; color: var(--sub); }
+  .history { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+  .history div { display: flex; justify-content: space-between; border-bottom: 1px solid var(--line); padding: 6px 0; }
+  .history span:last-child { color: var(--sub); }
+  details summary { color: var(--sub); cursor: pointer; }
+  canvas { width: 100%; height: 120px; background: var(--bg); border-radius: 8px; display: block; }
+  .meter { font-variant-numeric: tabular-nums; color: var(--sub); font-size: 14px; }
+
+  /* 計測中の画面（ポケットで誤タップしないよう長押しでだけ止まる） */
+  #run { position: fixed; inset: 0; background: #000; display: none; flex-direction: column;
+    align-items: center; justify-content: center; gap: 18px; user-select: none; -webkit-user-select: none;
+    touch-action: none; }
+  #run.on { display: flex; }
+  #run .state { font-size: 22px; color: var(--sub); }
+  #run .count { font-size: 160px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+  #run .set { font-size: 20px; color: var(--sub); }
+  #run .hold { position: absolute; bottom: 40px; color: #555; font-size: 14px; }
+  #run .holdbar { position: absolute; bottom: 24px; left: 15%; width: 70%; height: 4px; background: #222; border-radius: 2px; }
+  #run .holdbar i { display: block; height: 100%; width: 0; background: var(--danger); border-radius: 2px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>腹筋カウンター</h1>
+  <small id="today"></small>
+</header>
+<main>
+  <div class="panel">
+    <div class="row"><label>1セットの回数</label><input id="target" type="number" min="1" max="50" value="10"></div>
+    <div class="row" style="margin-top:8px"><label>セット数</label><input id="sets" type="number" min="1" max="10" value="3"></div>
+    <div class="row" style="margin-top:8px"><label>セット間の休み（秒）</label><input id="rest" type="number" min="10" max="300" value="90"></div>
+  </div>
+
+  <button id="start">はじめる</button>
+  <p class="center" style="margin:0;font-size:13px">スマホを太ももの前ポケットに入れて、構えたら待つ。<br>3秒後に「ブッ」と鳴ったら開始。</p>
+
+  <div class="panel">
+    <div style="margin-bottom:6px;color:var(--sub);font-size:14px">記録</div>
+    <div class="history" id="history"></div>
+    <div class="row" style="margin-top:10px">
+      <button class="sub" id="share">記録を共有</button>
+      <button class="sub" id="clear">記録を消す</button>
+    </div>
+  </div>
+
+  <details class="panel">
+    <summary>調整（数え間違いが多いとき）</summary>
+    <p style="font-size:13px;color:var(--sub)">
+      「傾きを見る」を押して、ポケットに入れたまま1回転がしてみる。伸びたときの角度が「伸びた判定」より大きく、
+      戻ったときの角度が「戻った判定」より小さければ数えられる。
+    </p>
+    <div class="row"><label>伸びた判定（度）</label><input id="hi" type="number" min="5" max="90" value="25"></div>
+    <div class="row" style="margin-top:8px"><label>戻った判定（度）</label><input id="lo" type="number" min="1" max="60" value="10"></div>
+    <div style="margin-top:10px"><canvas id="graph" width="600" height="240"></canvas></div>
+    <div class="meter" id="meter">角度: -</div>
+    <div class="row" style="margin-top:8px">
+      <button class="sub" id="probe">傾きを見る</button>
+      <button class="sub" id="test">バイブを試す</button>
+    </div>
+  </details>
+</main>
+
+<div id="run">
+  <div class="state" id="rState">構えて待つ</div>
+  <div class="count" id="rCount">0</div>
+  <div class="set" id="rSet"></div>
+  <div class="hold">長押しで終了</div>
+  <div class="holdbar"><i id="holdFill"></i></div>
+</div>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const KEY = 'abcounter.v1';
+const SETTINGS = 'abcounter.settings.v1';
+
+// ---------- 設定と記録の保存 ----------
+const settingIds = ['target', 'sets', 'rest', 'hi', 'lo'];
+function loadSettings() {
+  try {
+    const s = JSON.parse(localStorage.getItem(SETTINGS) || '{}');
+    for (const id of settingIds) if (s[id] != null) $(id).value = s[id];
+  } catch {}
+}
+function saveSettings() {
+  const s = {};
+  for (const id of settingIds) s[id] = Number($(id).value);
+  localStorage.setItem(SETTINGS, JSON.stringify(s));
+}
+settingIds.forEach(id => $(id).addEventListener('change', saveSettings));
+
+function loadLog() { try { return JSON.parse(localStorage.getItem(KEY) || '[]'); } catch { return []; } }
+function saveLog(log) { localStorage.setItem(KEY, JSON.stringify(log)); }
+function dayStr(d = new Date()) {
+  const p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+function renderHistory() {
+  const log = loadLog();
+  const byDay = new Map();
+  for (const e of log) {
+    if (!byDay.has(e.date)) byDay.set(e.date, []);
+    byDay.get(e.date).push(e.reps);
+  }
+  const days = [...byDay.keys()].sort().reverse().slice(0, 30);
+  $('history').innerHTML = days.length ? days.map(d => {
+    const reps = byDay.get(d);
+    const wd = '日月火水木金土'[new Date(d + 'T00:00').getDay()];
+    return `<div><span>${d.slice(5).replace('-', '/')}（${wd}）</span><span>${reps.join('・')}回（計${reps.reduce((a, b) => a + b, 0)}回）</span></div>`;
+  }).join('') : '<div><span>まだ記録がない</span><span></span></div>';
+  const now = new Date();
+  $('today').textContent = `${now.getMonth() + 1}/${now.getDate()}`;
+}
+function historyText() {
+  const log = loadLog();
+  const byDay = new Map();
+  for (const e of log) {
+    if (!byDay.has(e.date)) byDay.set(e.date, []);
+    byDay.get(e.date).push(e.reps);
+  }
+  return [...byDay.keys()].sort().map(d => `${d} ${byDay.get(d).join('・')}回`).join('\n');
+}
+
+// ---------- バイブ ----------
+const buzz = p => { try { navigator.vibrate && navigator.vibrate(p); } catch {} };
+const V = {
+  rep: () => buzz(80),
+  go: () => buzz([60, 80, 60]),
+  setDone: () => buzz([500, 150, 500]),
+  restEnd: () => buzz([200, 100, 200, 100, 200]),
+  allDone: () => buzz([800, 200, 800, 200, 800]),
+};
+
+// ---------- センサー ----------
+// 重力の向き（加速度の低域）を取り、構えたときの向きからの角度で伸び・戻りを判定する。
+let grav = null;              // 低域フィルタ後の重力ベクトル
+let listening = false;
+let onAngle = null;           // 角度が更新されるたびに呼ばれる
+let base = null;              // 構えたときの重力の向き
+const ALPHA = 0.15;           // 低域フィルタの強さ（小さいほどなめらか）
+
+function onMotion(e) {
+  const a = e.accelerationIncludingGravity;
+  if (!a || a.x == null) return;
+  const v = [a.x, a.y, a.z];
+  grav = grav ? grav.map((g, i) => g + ALPHA * (v[i] - g)) : v;
+  if (onAngle) onAngle(angleFromBase());
+}
+function angleFromBase() {
+  if (!grav || !base) return 0;
+  const dot = grav[0] * base[0] + grav[1] * base[1] + grav[2] * base[2];
+  const n = Math.hypot(...grav) * Math.hypot(...base);
+  if (!n) return 0;
+  return Math.acos(Math.max(-1, Math.min(1, dot / n))) * 180 / Math.PI;
+}
+async function startSensor() {
+  if (typeof DeviceMotionEvent === 'undefined') throw new Error('このブラウザは加速度センサーに対応していない');
+  if (typeof DeviceMotionEvent.requestPermission === 'function') {
+    const r = await DeviceMotionEvent.requestPermission();
+    if (r !== 'granted') throw new Error('センサーの許可が出なかった');
+  }
+  if (!listening) { window.addEventListener('devicemotion', onMotion); listening = true; }
+}
+function stopSensor() {
+  if (listening) { window.removeEventListener('devicemotion', onMotion); listening = false; }
+  onAngle = null;
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function waitForGravity() {
+  for (let i = 0; i < 40 && !grav; i++) await sleep(50);
+  if (!grav) throw new Error('センサーの値が来ない（https で開いているか確認）');
+}
+
+// ---------- 画面を消さない ----------
+let wakeLock = null;
+async function keepAwake() {
+  try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch {}
+}
+function releaseAwake() { try { wakeLock && wakeLock.release(); } catch {} wakeLock = null; }
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && session) keepAwake();
+});
+
+// ---------- グラフ（調整用） ----------
+const hist = [];
+function drawGraph(angle) {
+  hist.push(angle); if (hist.length > 300) hist.shift();
+  const c = $('graph'), g = c.getContext('2d');
+  const W = c.width, H = c.height, max = 90;
+  g.clearRect(0, 0, W, H);
+  const y = v => H - (Math.min(v, max) / max) * H;
+  g.strokeStyle = '#e0a84f'; g.setLineDash([6, 6]);
+  g.beginPath(); g.moveTo(0, y(+$('hi').value)); g.lineTo(W, y(+$('hi').value)); g.stroke();
+  g.strokeStyle = '#4fb3a9';
+  g.beginPath(); g.moveTo(0, y(+$('lo').value)); g.lineTo(W, y(+$('lo').value)); g.stroke();
+  g.setLineDash([]); g.strokeStyle = '#e8ecf1'; g.lineWidth = 3; g.beginPath();
+  hist.forEach((v, i) => { const x = i / 300 * W; i ? g.lineTo(x, y(v)) : g.moveTo(x, y(v)); });
+  g.stroke();
+  $('meter').textContent = `角度: ${angle.toFixed(0)}度`;
+}
+
+let probing = false;
+$('probe').addEventListener('click', async () => {
+  if (probing) { probing = false; stopSensor(); $('probe').textContent = '傾きを見る'; return; }
+  try {
+    await startSensor(); await waitForGravity();
+    base = grav.slice(); hist.length = 0;
+    onAngle = drawGraph; probing = true; $('probe').textContent = '止める（今の向きを0度にした）';
+  } catch (err) { alert(err.message); }
+});
+$('test').addEventListener('click', () => V.setDone());
+
+// ---------- 計測 ----------
+let session = null;
+function show(state, count, setText) {
+  if (state != null) $('rState').textContent = state;
+  if (count != null) $('rCount').textContent = count;
+  if (setText != null) $('rSet').textContent = setText;
+}
+
+async function runSession() {
+  const target = Math.max(1, +$('target').value || 10);
+  const sets = Math.max(1, +$('sets').value || 3);
+  const rest = Math.max(10, +$('rest').value || 90);
+  const hi = +$('hi').value || 25, lo = +$('lo').value || 10;
+  const done = [];
+  session = { stop: false };
+  $('run').classList.add('on');
+  await keepAwake();
+  try {
+    await startSensor(); await waitForGravity();
+    for (let s = 1; s <= sets && !session.stop; s++) {
+      // 構えて3秒待ち、その向きを基準にする
+      show('構えて待つ', 3, `${s} / ${sets} セット`);
+      for (let t = 3; t > 0 && !session.stop; t--) { show(null, t); await sleep(1000); }
+      if (session.stop) break;
+      base = grav.slice();
+      V.go();
+      show('転がす', 0);
+      const reps = await countSet(target, hi, lo);
+      if (reps > 0) { done.push(reps); recordSet(reps); }
+      if (session.stop) break;
+      if (s < sets) {
+        V.setDone();
+        for (let t = rest; t > 0 && !session.stop; t--) { show('休み', t, `次は ${s + 1} / ${sets} セット`); await sleep(1000); }
+        if (!session.stop) V.restEnd();
+        await sleep(600);
+      } else {
+        V.allDone();
+      }
+    }
+  } catch (err) {
+    alert(err.message);
+  } finally {
+    stopSensor(); releaseAwake();
+    $('run').classList.remove('on');
+    session = null;
+    renderHistory();
+  }
+}
+
+function countSet(target, hi, lo) {
+  return new Promise(resolve => {
+    let reps = 0, extended = false, lastRep = 0;
+    onAngle = angle => {
+      if (session.stop) { onAngle = null; resolve(reps); return; }
+      const now = performance.now();
+      if (!extended && angle > hi) extended = true;
+      else if (extended && angle < lo && now - lastRep > 700) {
+        extended = false; lastRep = now; reps++;
+        show(null, reps); V.rep();
+        if (reps >= target) { onAngle = null; setTimeout(() => resolve(reps), 300); }
+      }
+    };
+    // 長押しで止めたとき用
+    session.resolveSet = () => { onAngle = null; resolve(reps); };
+  });
+}
+
+function recordSet(reps) {
+  const log = loadLog();
+  log.push({ date: dayStr(), time: new Date().toISOString(), reps });
+  saveLog(log);
+}
+
+$('start').addEventListener('click', () => { saveSettings(); runSession(); });
+
+// 長押し（1.5秒）で終了
+let holdTimer = null, holdStart = 0, holdRaf = 0;
+function holdDown(e) {
+  e.preventDefault();
+  holdStart = performance.now();
+  const tick = () => {
+    const p = Math.min(1, (performance.now() - holdStart) / 1500);
+    $('holdFill').style.width = (p * 100) + '%';
+    if (p >= 1) { endByHold(); return; }
+    holdRaf = requestAnimationFrame(tick);
+  };
+  holdRaf = requestAnimationFrame(tick);
+}
+function holdUp() { cancelAnimationFrame(holdRaf); $('holdFill').style.width = '0'; }
+function endByHold() {
+  holdUp();
+  if (!session) return;
+  session.stop = true;
+  session.resolveSet && session.resolveSet();
+  buzz(300);
+}
+$('run').addEventListener('pointerdown', holdDown);
+$('run').addEventListener('pointerup', holdUp);
+$('run').addEventListener('pointercancel', holdUp);
+$('run').addEventListener('pointerleave', holdUp);
+
+// ---------- 共有・消去 ----------
+$('share').addEventListener('click', async () => {
+  const text = historyText() || '記録なし';
+  try {
+    if (navigator.share) await navigator.share({ title: '腹筋ローラーの記録', text });
+    else { await navigator.clipboard.writeText(text); alert('コピーした'); }
+  } catch {}
+});
+$('clear').addEventListener('click', () => {
+  if (confirm('記録を全部消す？（元に戻せない）')) { saveLog([]); renderHistory(); }
+});
+
+loadSettings();
+renderHistory();
+</script>
+</body>
+</html>
