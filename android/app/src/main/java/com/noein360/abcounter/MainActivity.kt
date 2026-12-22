@@ -35,6 +35,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var web: WebView
     private var pageReady = false
     private var pendingAutoStart = false
+    private var resumed = false
 
     companion object {
         const val EXTRA_AUTOSTART = "autostart"
@@ -72,13 +73,15 @@ class MainActivity : ComponentActivity() {
         val loader = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
             .build()
+        // alert() を画面に出す（これがないとエラーが表示されずに黙って戻る）
+        web.webChromeClient = android.webkit.WebChromeClient()
         web.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
                 loader.shouldInterceptRequest(request.url)
             override fun onPageFinished(view: WebView, url: String) {
                 pageReady = true
                 pushHealthStatus()
-                if (pendingAutoStart) autoStart()
+                maybeAutoStart()
             }
         }
         web.settings.javaScriptEnabled = true
@@ -101,17 +104,28 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         if (intent.getBooleanExtra(EXTRA_AUTOSTART, false)) {
             pendingAutoStart = true
-            if (pageReady) autoStart()
+            maybeAutoStart()
         }
     }
 
-    private fun autoStart() {
+    // ページの読み込みが終わり、画面が前に出てから始める（前に出る前だとセンサーの値が来ない）
+    private fun maybeAutoStart() {
+        if (!pendingAutoStart || !pageReady || !resumed) return
         pendingAutoStart = false
-        web.evaluateJavascript("window.autoStart && window.autoStart()", null)
+        web.postDelayed({
+            web.evaluateJavascript("window.autoStart && window.autoStart()", null)
+        }, 500)
+    }
+
+    override fun onPause() {
+        resumed = false
+        super.onPause()
     }
 
     override fun onResume() {
         super.onResume()
+        resumed = true
+        maybeAutoStart()
         AbWidget.updateAll(this)
     }
 
