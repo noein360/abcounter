@@ -63,7 +63,7 @@
   </div>
 
   <button id="start">はじめる</button>
-  <p class="center" style="margin:0;font-size:13px">スマホを太ももの前ポケットに入れて、構えたら待つ。<br>3秒後に「ブッ」と鳴ったら開始。</p>
+  <p class="center" style="margin:0;font-size:13px">押したら、スマホを太ももの前ポケットに入れて構える。<br>8秒後に「ブッ」と鳴ったら開始。2セット目からは休みのあと3秒で始まる。</p>
 
   <div class="panel">
     <div style="margin-bottom:6px;color:var(--sub);font-size:14px">記録</div>
@@ -74,21 +74,20 @@
     </div>
   </div>
 
-  <details class="panel">
-    <summary>調整（数え間違いが多いとき）</summary>
-    <p style="font-size:13px;color:var(--sub)">
-      「傾きを見る」を押して、ポケットに入れたまま1回転がしてみる。伸びたときの角度が「伸びた判定」より大きく、
-      戻ったときの角度が「戻った判定」より小さければ数えられる。
+  <div class="panel">
+    <div style="margin-bottom:6px;color:var(--sub);font-size:14px">調整</div>
+    <p style="font-size:13px;color:var(--sub);margin:0 0 10px">
+      最初に一度だけやる。数え間違いが多いときもこれをやり直す。
     </p>
-    <div class="row"><label>伸びた判定（度）</label><input id="hi" type="number" min="5" max="90" value="25"></div>
-    <div class="row" style="margin-top:8px"><label>戻った判定（度）</label><input id="lo" type="number" min="1" max="60" value="10"></div>
-    <div style="margin-top:10px"><canvas id="graph" width="600" height="240"></canvas></div>
-    <div class="meter" id="meter">角度: -</div>
-    <div class="row" style="margin-top:8px">
-      <button class="sub" id="probe">傾きを見る</button>
-      <button class="sub" id="test">バイブを試す</button>
-    </div>
-  </details>
+    <button class="sub" id="calib">自動で調整する</button>
+    <div class="meter" id="meter" style="margin-top:8px">今の設定：伸びた判定 25度／戻った判定 10度</div>
+    <details style="margin-top:10px">
+      <summary>手で数字を変える</summary>
+      <div class="row" style="margin-top:8px"><label>伸びた判定（度）</label><input id="hi" type="number" min="5" max="90" value="25"></div>
+      <div class="row" style="margin-top:8px"><label>戻った判定（度）</label><input id="lo" type="number" min="1" max="60" value="10"></div>
+    </details>
+    <div style="margin-top:10px"><button class="sub" id="test">バイブを試す</button></div>
+  </div>
 </main>
 
 <div id="run">
@@ -212,32 +211,52 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && session) keepAwake();
 });
 
-// ---------- グラフ（調整用） ----------
-const hist = [];
-function drawGraph(angle) {
-  hist.push(angle); if (hist.length > 300) hist.shift();
-  const c = $('graph'), g = c.getContext('2d');
-  const W = c.width, H = c.height, max = 90;
-  g.clearRect(0, 0, W, H);
-  const y = v => H - (Math.min(v, max) / max) * H;
-  g.strokeStyle = '#e0a84f'; g.setLineDash([6, 6]);
-  g.beginPath(); g.moveTo(0, y(+$('hi').value)); g.lineTo(W, y(+$('hi').value)); g.stroke();
-  g.strokeStyle = '#4fb3a9';
-  g.beginPath(); g.moveTo(0, y(+$('lo').value)); g.lineTo(W, y(+$('lo').value)); g.stroke();
-  g.setLineDash([]); g.strokeStyle = '#e8ecf1'; g.lineWidth = 3; g.beginPath();
-  hist.forEach((v, i) => { const x = i / 300 * W; i ? g.lineTo(x, y(v)) : g.moveTo(x, y(v)); });
-  g.stroke();
-  $('meter').textContent = `角度: ${angle.toFixed(0)}度`;
+// ---------- 自動で調整する ----------
+// 1. ポケットに入れて構える → 3秒後にブッ（この向きを0度にする）
+// 2. 10秒のあいだに2回転がす
+// 3. いちばん伸びたときの角度から、判定の角度を決める
+function showThresholds() {
+  $('meter').textContent = `今の設定：伸びた判定 ${$('hi').value}度／戻った判定 ${$('lo').value}度`;
 }
+['hi', 'lo'].forEach(id => $(id).addEventListener('change', showThresholds));
 
-let probing = false;
-$('probe').addEventListener('click', async () => {
-  if (probing) { probing = false; stopSensor(); $('probe').textContent = '傾きを見る'; return; }
+$('calib').addEventListener('click', async () => {
+  session = { stop: false };
+  $('run').classList.add('on');
+  await keepAwake();
+  let message = '';
   try {
     await startSensor(); await waitForGravity();
-    base = grav.slice(); hist.length = 0;
-    onAngle = drawGraph; probing = true; $('probe').textContent = '止める（今の向きを0度にした）';
-  } catch (err) { alert(err.message); }
+    show('ポケットに入れて構える', 5, 'ブッと鳴ったら2回転がす');
+    for (let t = 5; t > 0 && !session.stop; t--) { show(null, t); await sleep(1000); }
+    if (session.stop) return;
+    base = grav.slice();
+    V.go();
+    let max = 0;
+    onAngle = a => { if (a > max) max = a; };
+    for (let t = 10; t > 0 && !session.stop; t--) { show('2回転がす', t, ''); await sleep(1000); }
+    onAngle = null;
+    if (session.stop) return;
+    if (max < 12) {
+      buzz([100, 100, 100, 100, 100]);
+      message = `傾きが小さすぎた（最大 ${max.toFixed(0)}度）。スマホが太ももの上で動かないように、前ポケットの奥まで入れてやり直して`;
+    } else {
+      const hi = Math.round(max * 0.6);
+      const lo = Math.max(3, Math.min(Math.round(max * 0.25), hi - 5));
+      $('hi').value = hi; $('lo').value = lo;
+      saveSettings();
+      V.allDone();
+      message = `調整できた。いちばん伸びたとき ${max.toFixed(0)}度 → 伸びた判定 ${hi}度／戻った判定 ${lo}度にした`;
+    }
+  } catch (err) {
+    message = err.message;
+  } finally {
+    stopSensor(); releaseAwake();
+    $('run').classList.remove('on');
+    session = null;
+    showThresholds();
+    if (message) alert(message);
+  }
 });
 $('test').addEventListener('click', () => {
   // 原因を切り分けるため、結果を画面に出す
@@ -272,8 +291,9 @@ async function runSession() {
     await startSensor(); await waitForGravity();
     for (let s = 1; s <= sets && !session.stop; s++) {
       // 構えて3秒待ち、その向きを基準にする
-      show('構えて待つ', 3, `${s} / ${sets} セット`);
-      for (let t = 3; t > 0 && !session.stop; t--) { show(null, t); await sleep(1000); }
+      const wait = s === 1 ? 8 : 3;  // 1セット目はポケットに入れて構えるまで長めに待つ
+      show('ポケットに入れて構える', wait, `${s} / ${sets} セット`);
+      for (let t = wait; t > 0 && !session.stop; t--) { show(null, t); await sleep(1000); }
       if (session.stop) break;
       base = grav.slice();
       V.go();
@@ -365,6 +385,7 @@ $('clear').addEventListener('click', () => {
 });
 
 loadSettings();
+showThresholds();
 renderHistory();
 </script>
 </body>
