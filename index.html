@@ -36,6 +36,17 @@
   details summary { color: var(--sub); cursor: pointer; }
   canvas { width: 100%; height: 120px; background: var(--bg); border-radius: 8px; display: block; }
   .meter { font-variant-numeric: tabular-nums; color: var(--sub); font-size: 14px; }
+  .week { display: flex; gap: 8px; align-items: center; }
+  .dot { width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--line); display: grid; place-items: center;
+    font-size: 12px; color: var(--sub); }
+  .dot.on { background: var(--accent); border-color: var(--accent); color: #0b0d10; font-weight: 700; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+  .stat { background: var(--bg); border-radius: 10px; padding: 8px; text-align: center; }
+  .stat b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
+  .stat span { font-size: 11px; color: var(--sub); }
+  #notice { display: none; background: #2a3a2f; border: 1px solid var(--accent); border-radius: 12px; padding: 12px;
+    font-size: 15px; text-align: center; }
+  #notice.on { display: block; }
 
   /* 計測中の画面（ポケットで誤タップしないよう長押しでだけ止まる） */
   #run { position: fixed; inset: 0; background: #000; display: none; flex-direction: column;
@@ -56,10 +67,28 @@
   <small id="today"></small>
 </header>
 <main>
+  <div id="notice"></div>
+
+  <div class="panel">
+    <div class="row" style="margin-bottom:10px">
+      <label style="color:var(--text);font-size:15px">今週 <b id="weekCount">0</b> / <b id="weekGoalShow">2</b> 日</label>
+      <span class="meter" id="weekStreak"></span>
+    </div>
+    <div class="week" id="weekDots"></div>
+    <div class="stats">
+      <div class="stat"><b id="totalReps">0</b><span>累計の回数</span></div>
+      <div class="stat"><b id="totalDays">0</b><span>やった日数</span></div>
+      <div class="stat"><b id="bestRange">-</b><span>自己ベスト（伸び）</span></div>
+    </div>
+    <div style="margin-top:12px;color:var(--sub);font-size:13px">伸び（1回でどこまで転がせたか）の推移</div>
+    <canvas id="progress" width="600" height="200" style="height:100px;margin-top:4px"></canvas>
+  </div>
+
   <div class="panel">
     <div class="row"><label>1セットの回数</label><input id="target" type="number" min="1" max="50" value="10"></div>
     <div class="row" style="margin-top:8px"><label>セット数</label><input id="sets" type="number" min="1" max="10" value="3"></div>
     <div class="row" style="margin-top:8px"><label>セット間の休み（秒）</label><input id="rest" type="number" min="10" max="300" value="90"></div>
+    <div class="row" style="margin-top:8px"><label>週の目標（日）</label><input id="weekGoal" type="number" min="1" max="7" value="2"></div>
     <div class="row" style="margin-top:8px"><label for="sound">音も鳴らす</label><input id="sound" type="checkbox" checked style="width:24px;height:24px"></div>
   </div>
 
@@ -106,7 +135,7 @@ const KEY = 'abcounter.v1';
 const SETTINGS = 'abcounter.settings.v1';
 
 // ---------- 設定と記録の保存 ----------
-const settingIds = ['target', 'sets', 'rest', 'swing'];
+const settingIds = ['target', 'sets', 'rest', 'swing', 'weekGoal'];
 function loadSettings() {
   try {
     const s = JSON.parse(localStorage.getItem(SETTINGS) || '{}');
@@ -129,7 +158,81 @@ function dayStr(d = new Date()) {
   const p = n => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
+// 週は月曜はじまり
+function weekStart(d) {
+  const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  x.setDate(x.getDate() - ((x.getDay() + 6) % 7));
+  return x;
+}
+function summarize(log) {
+  const goal = Math.max(1, +$('weekGoal').value || 2);
+  const days = new Map();  // date -> { reps, range }
+  for (const e of log) {
+    const d = days.get(e.date) || { reps: 0, range: 0 };
+    d.reps += e.reps || 0;
+    d.range = Math.max(d.range, e.range || 0);
+    days.set(e.date, d);
+  }
+  const totalReps = [...days.values()].reduce((a, d) => a + d.reps, 0);
+  const best = Math.max(0, ...[...days.values()].map(d => d.range));
+  // 今週
+  const ws = weekStart(new Date());
+  const thisWeek = [];
+  for (let i = 0; i < 7; i++) { const d = new Date(ws); d.setDate(ws.getDate() + i); thisWeek.push(dayStr(d)); }
+  const weekDone = thisWeek.filter(d => days.has(d)).length;
+  // 達成した週の連続（今週は、達成していれば数える。まだなら先週までで数える）
+  const weekDays = w => { let n = 0; for (let i = 0; i < 7; i++) { const d = new Date(w); d.setDate(w.getDate() + i); if (days.has(dayStr(d))) n++; } return n; };
+  let streak = weekDone >= goal ? 1 : 0;
+  const w = new Date(ws);
+  for (let k = 0; k < 520; k++) {
+    w.setDate(w.getDate() - 7);
+    if (weekDays(w) >= goal) streak++; else break;
+  }
+  const series = [...days.keys()].sort().map(d => ({ date: d, range: days.get(d).range })).filter(x => x.range > 0);
+  return { goal, days, totalReps, totalDays: days.size, best, thisWeek, weekDone, streak, series };
+}
+function renderStats() {
+  const s = summarize(loadLog());
+  $('weekCount').textContent = s.weekDone;
+  $('weekGoalShow').textContent = s.goal;
+  $('weekStreak').textContent = s.streak ? `${s.streak}週つづけて達成` : '';
+  $('weekDots').innerHTML = s.thisWeek.map((d, i) =>
+    `<div class="dot${s.days.has(d) ? ' on' : ''}">${'月火水木金土日'[i]}</div>`).join('');
+  $('totalReps').textContent = s.totalReps;
+  $('totalDays').textContent = s.totalDays;
+  $('bestRange').textContent = s.best ? s.best + '度' : '-';
+  // 伸びの推移
+  const c = $('progress'), g = c.getContext('2d'), W = c.width, H = c.height;
+  g.clearRect(0, 0, W, H);
+  const pts = s.series.slice(-30);
+  if (!pts.length) {
+    g.fillStyle = '#9aa5b1'; g.font = '24px sans-serif'; g.fillText('記録がたまると、ここに伸びの推移が出る', 20, H / 2);
+    return;
+  }
+  const max = Math.max(...pts.map(p => p.range)) * 1.15, min = 0;
+  const x = i => pts.length === 1 ? W / 2 : 20 + i / (pts.length - 1) * (W - 40);
+  const y = v => H - 20 - (v - min) / (max - min) * (H - 40);
+  g.strokeStyle = '#4fb3a9'; g.lineWidth = 4; g.beginPath();
+  pts.forEach((p, i) => i ? g.lineTo(x(i), y(p.range)) : g.moveTo(x(i), y(p.range)));
+  g.stroke();
+  g.fillStyle = '#e8ecf1';
+  pts.forEach((p, i) => { g.beginPath(); g.arc(x(i), y(p.range), 6, 0, 7); g.fill(); });
+  g.fillStyle = '#9aa5b1'; g.font = '22px sans-serif';
+  g.fillText(`${pts[pts.length - 1].range}度`, Math.min(x(pts.length - 1) - 30, W - 80), y(pts[pts.length - 1].range) - 14);
+}
+function celebrate(before, after) {
+  const msgs = [];
+  if (after.best > before.best && before.best > 0) msgs.push(`自己ベスト更新！ 伸び ${before.best}度 → ${after.best}度`);
+  if (before.weekDone < after.goal && after.weekDone >= after.goal) msgs.push(`今週の目標（${after.goal}日）達成！` + (after.streak > 1 ? ` ${after.streak}週つづけて` : ''));
+  if (!msgs.length) msgs.push(`おつかれさま。累計 ${after.totalReps}回`);
+  $('notice').innerHTML = msgs.join('<br>');
+  $('notice').classList.add('on');
+  if (msgs.length && (msgs[0].includes('更新') || msgs[0].includes('達成'))) beep([[990, 150], [1320, 150], [1760, 150], [2093, 400]], 40);
+  setTimeout(() => $('notice').classList.remove('on'), 15000);
+}
+
 function renderHistory() {
+  renderStats();
   const log = loadLog();
   const byDay = new Map();
   for (const e of log) {
@@ -265,6 +368,7 @@ function showThresholds() {
   $('meter').textContent = `今の設定：振れ幅 ${$('swing').value}度で1回`;
 }
 $('swing').addEventListener('change', showThresholds);
+$('weekGoal').addEventListener('change', () => { saveSettings(); renderStats(); });
 
 $('calib').addEventListener('click', async () => {
   unlockAudio();
@@ -332,6 +436,7 @@ async function runSession() {
   const rest = Math.max(10, +$('rest').value || 90);
   const swing = +$('swing').value || 15;
   const done = [];
+  const before = summarize(loadLog());
   session = { stop: false };
   $('run').classList.add('on');
   await keepAwake();
@@ -348,8 +453,8 @@ async function runSession() {
       base = grav.slice();
       V.go();
       show('転がす', 0);
-      const reps = await countSet(target, swing);
-      if (reps > 0) { done.push(reps); recordSet(reps); }
+      const { reps, range } = await countSet(target, swing);
+      if (reps > 0) { done.push(reps); recordSet(reps, range); }
       if (session.stop) break;
       if (s < sets) {
         V.setDone();
@@ -367,6 +472,7 @@ async function runSession() {
     $('run').classList.remove('on');
     session = null;
     renderHistory();
+    if (done.length) celebrate(before, summarize(loadLog()));
   }
 }
 
@@ -374,9 +480,10 @@ function countSet(target, swing) {
   // 伸びる方向（基準から離れる向き）に swing 度以上動き、
   // そこから swing 度以上戻ったら1回。姿勢やスマホの位置が少しずれても数えられる。
   return new Promise(resolve => {
-    let reps = 0, up = false, low = Infinity, peak = -Infinity, lastRep = 0;
+    let reps = 0, up = false, low = Infinity, peak = -Infinity, lastRep = 0, range = 0;
+    const finish = () => { onAngle = null; resolve({ reps, range: Math.round(range) }); };
     onAngle = angle => {
-      if (session.stop) { onAngle = null; resolve(reps); return; }
+      if (session.stop) { finish(); return; }
       if (!up) {
         low = Math.min(low, angle);
         if (angle > low + swing) { up = true; peak = angle; }
@@ -384,20 +491,21 @@ function countSet(target, swing) {
         peak = Math.max(peak, angle);
         const now = performance.now();
         if (angle < peak - swing && now - lastRep > 700) {
+          range = Math.max(range, peak - low);
           up = false; low = angle; lastRep = now; reps++;
           show(null, reps); V.rep(reps);
-          if (reps >= target) { onAngle = null; setTimeout(() => resolve(reps), 300); }
+          if (reps >= target) { onAngle = null; setTimeout(finish, 300); }
         }
       }
     };
     // 長押しで止めたとき用
-    session.resolveSet = () => { onAngle = null; resolve(reps); };
+    session.resolveSet = finish;
   });
 }
 
-function recordSet(reps) {
+function recordSet(reps, range) {
   const log = loadLog();
-  log.push({ date: dayStr(), time: new Date().toISOString(), reps });
+  log.push({ date: dayStr(), time: new Date().toISOString(), reps, range });
   saveLog(log);
 }
 
