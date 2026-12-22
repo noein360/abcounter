@@ -239,7 +239,17 @@ $('probe').addEventListener('click', async () => {
     onAngle = drawGraph; probing = true; $('probe').textContent = '止める（今の向きを0度にした）';
   } catch (err) { alert(err.message); }
 });
-$('test').addEventListener('click', () => V.setDone());
+$('test').addEventListener('click', () => {
+  // 原因を切り分けるため、結果を画面に出す
+  const ua = navigator.userAgent;
+  if (typeof navigator.vibrate !== 'function') {
+    $('meter').textContent = `バイブ: このブラウザは非対応（${/wv\)|; wv/.test(ua) ? 'アプリ内ブラウザ' : 'ブラウザ'}）`;
+    return;
+  }
+  let r;
+  try { r = navigator.vibrate([500, 150, 500]); } catch (err) { r = 'エラー: ' + err.message; }
+  $('meter').textContent = `バイブ: vibrate() の結果 = ${r}（true なら命令は通っている）`;
+});
 
 // ---------- 計測 ----------
 let session = null;
