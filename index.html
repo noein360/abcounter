@@ -173,16 +173,23 @@ const SETTINGS = 'abcounter.settings.v1';
 
 // ---------- 設定と記録の保存 ----------
 const settingIds = ['target', 'sets', 'rest', 'swing', 'weekGoal'];
+// 入れられる範囲（手で変な数字を入れても、この範囲に直す）
+const RANGES = { target: [1, 100, 10], sets: [1, 10, 3], rest: [10, 600, 90], swing: [5, 90, 15], weekGoal: [1, 7, 2] };
+function clampSetting(id, v) {
+  const [lo, hi, def] = RANGES[id];
+  v = Math.round(Number(v));
+  return Number.isFinite(v) && v !== 0 ? Math.min(hi, Math.max(lo, v)) : def;
+}
 function loadSettings() {
   try {
     const s = JSON.parse(localStorage.getItem(SETTINGS) || '{}');
-    for (const id of settingIds) if (s[id] != null) $(id).value = s[id];
+    for (const id of settingIds) if (s[id] != null) $(id).value = clampSetting(id, s[id]);
     if (s.sound != null) $('sound').checked = s.sound;
   } catch {}
 }
 function saveSettings() {
   const s = {};
-  for (const id of settingIds) s[id] = Number($(id).value);
+  for (const id of settingIds) { s[id] = clampSetting(id, $(id).value); $(id).value = s[id]; }
   s.sound = $('sound').checked;
   localStorage.setItem(SETTINGS, JSON.stringify(s));
 }
@@ -193,7 +200,7 @@ function loadLog() { try { return JSON.parse(localStorage.getItem(KEY) || '[]');
 function saveLog(log) { localStorage.setItem(KEY, JSON.stringify(log)); syncNative(); }
 function syncNative() {
   if (!NATIVE) return;
-  try { NATIVE.onLogChanged(localStorage.getItem(KEY) || '[]', Math.max(1, +$('weekGoal').value || 2)); } catch {}
+  try { NATIVE.onLogChanged(localStorage.getItem(KEY) || '[]', clampSetting('weekGoal', $('weekGoal').value)); } catch {}
 }
 function dayStr(d = new Date()) {
   const p = n => String(n).padStart(2, '0');
@@ -206,7 +213,7 @@ function weekStart(d) {
   return x;
 }
 function summarize(log) {
-  const goal = Math.max(1, +$('weekGoal').value || 2);
+  const goal = clampSetting('weekGoal', $('weekGoal').value);
   const days = new Map();  // date -> { reps, range }
   for (const e of log) {
     const d = days.get(e.date) || { reps: 0, range: 0 };
@@ -377,6 +384,8 @@ function angleFromBase() {
   return Math.acos(Math.max(-1, Math.min(1, dot / n))) * 180 / Math.PI;
 }
 async function startSensor() {
+  // アプリの中では Android 側で読む（WebView は画面が「操作中」でないと値を止めることがあるため）
+  if (NATIVE && NATIVE.startAccel) { nativeFeed = true; NATIVE.startAccel(); return; }
   if (typeof DeviceMotionEvent === 'undefined') throw new Error('このブラウザは加速度センサーに対応していない');
   if (typeof DeviceMotionEvent.requestPermission === 'function') {
     const r = await DeviceMotionEvent.requestPermission();
@@ -406,11 +415,9 @@ async function waitStill() {
   }
 }
 async function waitForGravity() {
-  for (let i = 0; i < 30 && !grav; i++) await sleep(50);
-  // 1.5秒たっても来なければ、Android 側でセンサーを読んでもらう
-  if (!grav && NATIVE && NATIVE.startAccel) { nativeFeed = true; NATIVE.startAccel(); }
-  for (let i = 0; i < 70 && !grav; i++) await sleep(50);  // 合わせて最大5秒
-  if (!grav) throw new Error('センサーの値が来ない（https で開いているか確認）');
+  const stopped = () => session && session.stop;
+  for (let i = 0; i < 100 && !grav && !stopped(); i++) await sleep(50);  // 最大5秒
+  if (!grav && !stopped()) throw new Error('センサーの値が来ない（https で開いているか確認）');
 }
 
 // ---------- 画面を消さない ----------
@@ -603,6 +610,7 @@ window.autoStart = async () => {
   if (session) return;
   // 画面が前に出るまで待つ（最大3秒）
   for (let i = 0; i < 30 && document.visibilityState !== 'visible'; i++) await sleep(100);
+  if (session) return;  // 待っているあいだに別の呼び出しで始まっていたら何もしない
   unlockAudio(); saveSettings(); runSession();
 };
 

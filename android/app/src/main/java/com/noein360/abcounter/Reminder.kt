@@ -29,6 +29,20 @@ object Reminder {
         val at = next.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         val am = context.getSystemService(AlarmManager::class.java)
         am.setWindow(AlarmManager.RTC_WAKEUP, at, 5 * 60 * 1000L, pending(context))
+        scheduleMidnight(context)
+    }
+
+    /** 日付が変わったらすぐウィジェットの「今日」を切り替えるため、次の0時に MidnightReceiver を呼ぶ */
+    fun scheduleMidnight(context: Context) {
+        val at = LocalDate.now().plusDays(1).atStartOfDay(ZoneId.systemDefault())
+            .toInstant().toEpochMilli() + 5_000L
+        val pi = PendingIntent.getBroadcast(
+            context, 2, Intent(context, MidnightReceiver::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        // 起こすほどではないので、画面がついたときでもいい（RTC）
+        context.getSystemService(AlarmManager::class.java)
+            .setWindow(AlarmManager.RTC, at, 60_000L, pi)
     }
 
     private fun pending(context: Context): PendingIntent =
@@ -88,6 +102,13 @@ class ReminderReceiver : BroadcastReceiver() {
         Reminder.notifyIfNeeded(context)
         AbWidget.updateAll(context)
         Reminder.schedule(context)
+    }
+}
+
+class MidnightReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        AbWidget.updateAll(context)
+        Reminder.scheduleMidnight(context)
     }
 }
 

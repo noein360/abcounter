@@ -36,11 +36,13 @@ object Store {
         val goal = prefs.getInt(KEY_GOAL, 2)
         val days = mutableSetOf<LocalDate>()
         var totalReps = 0
-        runCatching {
-            val arr = JSONArray(prefs.getString(KEY_LOG, "[]"))
-            for (i in 0 until arr.length()) {
+        val arr = runCatching { JSONArray(prefs.getString(KEY_LOG, "[]")) }.getOrElse { JSONArray() }
+        for (i in 0 until arr.length()) {
+            // 壊れた記録が1件あっても、ほかの記録は読めるように1件ずつ
+            runCatching {
                 val e = arr.getJSONObject(i)
-                days += LocalDate.parse(e.getString("date"))
+                val d = LocalDate.parse(e.getString("date"))
+                days += d
                 totalReps += e.optInt("reps", 0)
             }
         }

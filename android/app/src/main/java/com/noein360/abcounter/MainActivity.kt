@@ -36,6 +36,9 @@ class MainActivity : ComponentActivity() {
     private var pageReady = false
     private var pendingAutoStart = false
     private var resumed = false
+    private val autoStartRunnable = Runnable {
+        web.evaluateJavascript("window.autoStart && window.autoStart()", null)
+    }
 
     // WebView にセンサーの値が来ないとき、こちらで読んで渡す
     private var accelOn = false
@@ -109,7 +112,10 @@ class MainActivity : ComponentActivity() {
         web.addJavascriptInterface(Bridge(), "AbNative")
         web.loadUrl("https://appassets.androidplatform.net/assets/index.html")
 
-        pendingAutoStart = intent?.getBooleanExtra(EXTRA_AUTOSTART, false) == true
+        // 画面の作り直し（ダークモードの切り替えなど）のときは、勝手に始めない
+        pendingAutoStart = savedInstanceState == null &&
+            intent?.getBooleanExtra(EXTRA_AUTOSTART, false) == true
+        intent?.removeExtra(EXTRA_AUTOSTART)
 
         Reminder.ensureChannel(this)
         Reminder.schedule(this)
@@ -121,7 +127,10 @@ class MainActivity : ComponentActivity() {
     // アプリが開いたままのときにウィジェットをタップした場合
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
-        if (intent.getBooleanExtra(EXTRA_AUTOSTART, false)) {
+        val auto = intent.getBooleanExtra(EXTRA_AUTOSTART, false)
+        intent.removeExtra(EXTRA_AUTOSTART)
+        setIntent(intent)
+        if (auto) {
             pendingAutoStart = true
             maybeAutoStart()
         }
@@ -135,9 +144,9 @@ class MainActivity : ComponentActivity() {
         web.isFocusable = true
         web.isFocusableInTouchMode = true
         web.requestFocus()
-        web.postDelayed({
-            web.evaluateJavascript("window.autoStart && window.autoStart()", null)
-        }, 500)
+        // 続けて呼ばれたら、前の予約は取り消して1回だけ始める
+        web.removeCallbacks(autoStartRunnable)
+        web.postDelayed(autoStartRunnable, 500)
     }
 
     override fun onDestroy() {
