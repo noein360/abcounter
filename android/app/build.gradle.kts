@@ -10,8 +10,8 @@ android {
         applicationId = "com.noein360.abcounter"
         minSdk = 28
         targetSdk = 36
-        versionCode = 14
-        versionName = "2.2"
+        versionCode = 15
+        versionName = "2.3"
     }
 
     compileOptions {

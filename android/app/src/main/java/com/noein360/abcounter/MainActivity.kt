@@ -185,6 +185,50 @@ class MainActivity : ComponentActivity() {
         AbWidget.updateAll(this)
     }
 
+    // ---------- GitHub（改善メモ） ----------
+    private var ghJob: kotlinx.coroutines.Job? = null
+
+    private fun pushGh(o: org.json.JSONObject) = runOnUiThread {
+        web.evaluateJavascript("window.onGh && window.onGh($o)", null)
+    }
+
+    private fun ghLink() {
+        ghJob?.cancel()
+        ghJob = lifecycleScope.launch {
+            try {
+                val dc = GitHub.requestCode()
+                // 承認ページで入れるコードを、貼り付けられるようにコピーしておく
+                getSystemService(android.content.ClipboardManager::class.java)
+                    .setPrimaryClip(android.content.ClipData.newPlainText("GitHub のコード", dc.userCode))
+                pushGh(org.json.JSONObject().put("phase", "code").put("code", dc.userCode))
+                runCatching {
+                    startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(dc.uri)))
+                }
+                val login = GitHub.waitForToken(this@MainActivity, dc) { ghJob?.isActive != true }
+                pushGh(org.json.JSONObject().put("phase", "linked").put("login", login))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                pushGh(org.json.JSONObject().put("phase", "error").put("message", e.message ?: "連携できなかった"))
+            }
+        }
+    }
+
+    private fun ghIssue(text: String) {
+        lifecycleScope.launch {
+            val o = org.json.JSONObject().put("phase", "sent")
+            try {
+                val first = text.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: "改善メモ"
+                val title = if (first.length > 60) first.take(60) + "…" else first
+                val body = text.trim() + "\n\n---\n" + GitHub.deviceInfo(this@MainActivity)
+                o.put("ok", true).put("url", GitHub.createIssue(this@MainActivity, title, body))
+            } catch (e: Exception) {
+                o.put("ok", false).put("message", e.message ?: "送れなかった")
+            }
+            pushGh(o)
+        }
+    }
+
     /** 休み終わりに自動で戻れるか（「他のアプリの上に重ねて表示」の許可）を画面に伝える */
     private fun pushOverlayStatus() {
         val ok = android.provider.Settings.canDrawOverlays(this)
@@ -237,6 +281,22 @@ class MainActivity : ComponentActivity() {
         /** トレーニング中なら今の状態（JSON）、そうでなければ空文字 */
         @JavascriptInterface
         fun sessionState(): String = CounterService.stateJson ?: ""
+
+        /** GitHub と連携していればユーザー名、していなければ空文字 */
+        @JavascriptInterface
+        fun ghLogin(): String = GitHub.login(this@MainActivity) ?: ""
+
+        @JavascriptInterface
+        fun ghLink() = runOnUiThread { this@MainActivity.ghLink() }
+
+        @JavascriptInterface
+        fun ghCancel() = runOnUiThread { ghJob?.cancel() }
+
+        @JavascriptInterface
+        fun ghUnlink() = GitHub.unlink(this@MainActivity)
+
+        @JavascriptInterface
+        fun ghIssue(text: String) = runOnUiThread { this@MainActivity.ghIssue(text) }
 
         @JavascriptInterface
         fun overlayAllowed(): Boolean = android.provider.Settings.canDrawOverlays(this@MainActivity)

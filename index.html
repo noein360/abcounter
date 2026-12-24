@@ -144,6 +144,20 @@
     <div style="margin-top:10px"><button class="sub" id="test">バイブと音を試す</button></div>
   </div>
 
+  <div class="panel" id="ghPanel" style="display:none">
+    <div style="margin-bottom:6px;color:var(--sub);font-size:14px">改善メモ（GitHub のイシュー）</div>
+    <div id="ghLinked" style="display:none">
+      <textarea id="ghText" rows="4" placeholder="気づいたこと・直してほしいこと（1行目がタイトルになる）" style="width:100%;box-sizing:border-box;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px;font-size:15px;font-family:inherit"></textarea>
+      <button id="ghSend" style="margin-top:8px">送る</button>
+      <p class="meter" id="ghMsg" style="margin:8px 0 0;word-break:break-all"></p>
+      <p style="margin:10px 0 0;font-size:12px;color:var(--sub)">公開のリポジトリなので、誰でも見られる。私生活のことは書かない。<br><span id="ghWho"></span>　<a href="#" id="ghUnlink" style="color:var(--sub)">連携を外す</a></p>
+    </div>
+    <div id="ghNotLinked">
+      <p class="meter" id="ghLinkMsg" style="margin:0 0 10px">GitHub と連携すると、ここから改善メモを送れる</p>
+      <button class="sub" id="ghLinkBtn">GitHub と連携する</button>
+    </div>
+  </div>
+
   <div class="panel" id="healthPanel" style="display:none">
     <div style="margin-bottom:6px;color:var(--sub);font-size:14px">Google Health</div>
     <p class="meter" id="healthText" style="margin:0 0 10px">確認中…</p>
@@ -794,6 +808,48 @@ if (NATIVE && NATIVE.overlayAllowed) {
     $('autoBtn').style.display = ok ? 'none' : '';
   };
   window.onOverlayStatus(autoReturn());
+}
+if (NATIVE && NATIVE.ghLogin) {
+  $('ghPanel').style.display = '';
+  let linking = false;
+  const ghShow = () => {
+    const who = NATIVE.ghLogin();
+    $('ghLinked').style.display = who ? '' : 'none';
+    $('ghNotLinked').style.display = who ? 'none' : '';
+    $('ghWho').textContent = who ? `${who} で連携中` : '';
+  };
+  $('ghLinkBtn').addEventListener('click', () => {
+    if (linking) { NATIVE.ghCancel(); linking = false; $('ghLinkBtn').textContent = 'GitHub と連携する'; $('ghLinkMsg').textContent = '取り消した'; return; }
+    linking = true;
+    $('ghLinkBtn').textContent = 'やめる';
+    $('ghLinkMsg').textContent = 'GitHub に問い合わせ中…';
+    NATIVE.ghLink();
+  });
+  $('ghUnlink').addEventListener('click', e => {
+    e.preventDefault();
+    if (confirm('GitHub との連携を外す？')) { NATIVE.ghUnlink(); ghShow(); }
+  });
+  $('ghSend').addEventListener('click', () => {
+    const text = $('ghText').value.trim();
+    if (!text) { $('ghMsg').textContent = '何か書いてから送って'; return; }
+    $('ghSend').disabled = true;
+    $('ghMsg').textContent = '送信中…';
+    NATIVE.ghIssue(text);
+  });
+  window.onGh = o => {
+    if (o.phase === 'code') {
+      $('ghLinkMsg').innerHTML = `開いたページでこのコードを入れて「Authorize」を押す（コピー済み）<br><b style="font-size:22px;letter-spacing:2px">${o.code}</b>`;
+    } else if (o.phase === 'linked') {
+      linking = false; $('ghLinkBtn').textContent = 'GitHub と連携する'; $('ghMsg').textContent = '連携した'; ghShow();
+    } else if (o.phase === 'error') {
+      linking = false; $('ghLinkBtn').textContent = 'GitHub と連携する'; $('ghLinkMsg').textContent = o.message;
+    } else if (o.phase === 'sent') {
+      $('ghSend').disabled = false;
+      if (o.ok) { $('ghText').value = ''; $('ghMsg').textContent = '送った：' + o.url; }
+      else { $('ghMsg').textContent = o.message; ghShow(); }
+    }
+  };
+  ghShow();
 }
 if (NATIVE) {
   $('healthPanel').style.display = '';
