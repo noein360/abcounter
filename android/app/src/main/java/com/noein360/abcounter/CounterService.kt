@@ -23,6 +23,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.VibratorManager
+import android.provider.Settings
 import android.widget.Toast
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -40,6 +41,7 @@ import java.time.Instant
 import java.time.LocalDate
 import kotlin.coroutines.resume
 import kotlin.math.acos
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -61,14 +63,17 @@ class CounterService : Service() {
         const val ACTION_STOP = "stop"
         const val ACTION_RESUME = "resume"
 
-        private const val CH_SESSION = "session"
+        private const val CH_SESSION_OLD = "session"   // 1つ前の版の通知（サイレント扱いで、上のバーにアイコンが出なかった）
+        private const val CH_SESSION = "session2"
         private const val CH_REST = "rest_end"
         private const val ID_ONGOING = 10
         private const val ID_REST = 11
         private const val PREFS = "abcounter"
         private const val KEY_PENDING = "pendingSets"
 
-        private const val ALPHA = 0.15          // 低域フィルタの強さ（Web と同じ）
+        // 低域フィルタ。Web 版の「1回ごとに 0.15 ずつ寄せる」を 50 回/秒のときと同じ速さになるよう時間で決める。
+        // 画面を消すとセンサーの値の届く間隔が変わる機種があるので、回数ではなく測った時刻で計算する
+        private val TAU = -0.02 / Math.log(0.85)   // 約0.12秒
         private const val MAX_SWING = 90.0      // これより大きい動きはポケットの出し入れとみなす
         private const val COUNTDOWN = 8         // 構えるまでの秒数
 
@@ -123,13 +128,20 @@ class CounterService : Service() {
     // ---------- センサー ----------
     private var grav: DoubleArray? = null
     private var base: DoubleArray? = null
-    private var onAngle: ((Double) -> Unit)? = null
+    private var lastTs = 0L
+    /** 角度と、その値をセンサーが測った時刻（ミリ秒） */
+    private var onAngle: ((Double, Long) -> Unit)? = null
     private val sensorListener = object : SensorEventListener {
         override fun onSensorChanged(e: SensorEvent) {
             val v = doubleArrayOf(e.values[0].toDouble(), e.values[1].toDouble(), e.values[2].toDouble())
             val g = grav
-            grav = if (g == null) v else DoubleArray(3) { g[it] + ALPHA * (v[it] - g[it]) }
-            onAngle?.invoke(angleFromBase())
+            val dt = ((e.timestamp - lastTs) / 1e9).coerceIn(0.0, 1.0)
+            lastTs = e.timestamp
+            grav = if (g == null) v else {
+                val alpha = 1 - exp(-dt / TAU)
+                DoubleArray(3) { g[it] + alpha * (v[it] - g[it]) }
+            }
+            onAngle?.invoke(angleFromBase(), e.timestamp / 1_000_000)
         }
         override fun onAccuracyChanged(s: Sensor?, a: Int) {}
     }
@@ -195,13 +207,15 @@ class CounterService : Service() {
         stop = false
         grav = null
         base = null
+        lastTs = 0L
         // 画面を消しても CPU とセンサーが止まらないように（最長2時間で自動的に外れる）
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "abcounter:session")
             .apply { acquire(2 * 60 * 60 * 1000L) }
         val sm = getSystemService(SensorManager::class.java)
-        sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let {
-            sm.registerListener(sensorListener, it, SensorManager.SENSOR_DELAY_GAME)
+        // 画面が消えていても値を溜めずにすぐ届けてもらう（起こす種類のセンサーがあればそちら）
+        (sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER, true) ?: sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER))?.let {
+            sm.registerListener(sensorListener, it, SensorManager.SENSOR_DELAY_GAME, 0)
         }
         job = scope.launch { runSession() }
     }
@@ -284,14 +298,13 @@ class CounterService : Service() {
             }
         }
         finishSet = fin
-        onAngle = { a ->
+        onAngle = { a, now ->
             if (stop) fin()
             else if (!up) {
                 low = min(low, a)
                 if (a > low + swing) { up = true; peak = a }
             } else {
                 peak = max(peak, a)
-                val now = SystemClock.uptimeMillis()
                 if (a < peak - swing && peak - low > MAX_SWING) {
                     up = false; low = a   // ポケットの出し入れは数えない
                 } else if (a < peak - swing && now - lastRep > 700) {
@@ -313,10 +326,32 @@ class CounterService : Service() {
         waiting = true
         post("wait", set)
         showRestEnd(set)
+        bringBack()
         if (!stop) d.await()
         resumeSignal = null
         waiting = false
         getSystemService(NotificationManager::class.java).cancel(ID_REST)
+    }
+
+    /**
+     * 「他のアプリの上に重ねて表示」が許可されていれば、通知を待たずに戻る。
+     * 画面を使っているときはアプリの画面を前に出す（画面側が次のセットを始める）。
+     * 画面が消えているときは、そのまま次のセットのカウントダウンに入る。
+     * 許可がなければ、または機種の制限で開けなければ、通知のタップを待つ。
+     */
+    private fun bringBack() {
+        if (stop || !Settings.canDrawOverlays(this)) return
+        if (!getSystemService(PowerManager::class.java).isInteractive) {
+            resumeSignal?.complete(Unit)
+            return
+        }
+        runCatching {
+            startActivity(
+                Intent(this, MainActivity::class.java)
+                    .putExtra(MainActivity.EXTRA_RESUME, true)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            )
+        }
     }
 
     private fun requestStop() {
@@ -422,10 +457,15 @@ class CounterService : Service() {
 
     private fun ensureChannels() {
         val nm = getSystemService(NotificationManager::class.java)
+        if (nm.getNotificationChannel(CH_SESSION_OLD) != null) nm.deleteNotificationChannel(CH_SESSION_OLD)
         if (nm.getNotificationChannel(CH_SESSION) == null) {
+            // 「通常」の重要度にして上のバーにアイコンを出す。音とバイブは出さない
             nm.createNotificationChannel(
-                NotificationChannel(CH_SESSION, "トレーニング中", NotificationManager.IMPORTANCE_LOW)
-                    .apply { description = "トレーニング中の回数と休みの残り時間" }
+                NotificationChannel(CH_SESSION, "トレーニング中", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    description = "トレーニング中の回数と休みの残り時間"
+                    setSound(null, null)
+                    enableVibration(false)
+                }
             )
         }
         if (nm.getNotificationChannel(CH_REST) == null) {

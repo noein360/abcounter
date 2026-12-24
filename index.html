@@ -113,6 +113,12 @@
   <button id="start">はじめる</button>
   <p class="center" style="margin:0;font-size:13px">押したら、スマホを太ももの前ポケットに入れて構える。<br><span id="startHint">8秒後に「ブッ」と鳴ったら開始。2セット目からは休みのあと3秒で始まる。</span></p>
 
+  <div class="panel" id="autoPanel" style="display:none">
+    <div style="margin-bottom:6px;color:var(--sub);font-size:14px">休み終わり</div>
+    <p class="meter" id="autoText" style="margin:0 0 10px">確認中…</p>
+    <button class="sub" id="autoBtn">自動で戻るようにする</button>
+  </div>
+
   <div class="panel">
     <div style="margin-bottom:6px;color:var(--sub);font-size:14px">記録</div>
     <div class="history" id="history"></div>
@@ -640,6 +646,8 @@ function mergePending() {
   try { arr = JSON.parse(NATIVE.takePending() || '[]'); } catch {}
   if (arr.length) { const log = loadLog(); log.push(...arr); saveLog(log); }
 }
+// 休み終わりに自動で戻れるか（「他のアプリの上に重ねて表示」を許可しているか）
+const autoReturn = () => !!(NATIVE && NATIVE.overlayAllowed && NATIVE.overlayAllowed());
 // Android 側から、状態が変わるたびに呼ばれる
 window.onNativeSession = st => {
   if (st.phase === 'end') {
@@ -663,7 +671,7 @@ window.onNativeSession = st => {
     case 'countdown': show('ポケットに入れて構える', st.remain, setText); checkVolume(); break;
     case 'still': show('止まるのを待つ', '…', setText); break;
     case 'count': show('転がす', st.count, setText); break;
-    case 'rest': show('休み', st.remain, `次は ${st.set + 1} / ${st.sets} セット\nほかのアプリを使ってOK。終わったら通知で知らせる`); break;
+    case 'rest': show('休み', st.remain, `次は ${st.set + 1} / ${st.sets} セット\nほかのアプリを使ってOK。${autoReturn() ? '終わったら自動でこの画面に戻る' : '終わったら通知で知らせる'}`); break;
     case 'wait': show('休み終わり', '', `次は ${st.set + 1} / ${st.sets} セット`); break;
   }
   if (st.phase === 'rest' || st.phase === 'wait') mergePending();
@@ -730,7 +738,8 @@ const GUIDE = [
       <li>8秒のあいだに、画面を消してポケットに入れて構える</li>
       <li>ブッと鳴ったら転がす。画面が消えていても数える</li>
       <li>目標の回数で休みに入る。休みのあいだは、ほかのアプリを使ってOK</li>
-      <li>休みが終わると通知が来る。タップして戻ると、8秒後に次のセット</li>
+      <li>休みが終わると、自動でこの画面に戻って8秒後に次のセット（画面が消えていれば、そのまま8秒後に始まる）</li>
+      <li>自動で戻すには、下のほうの「休み終わり」で一度だけ許可する。許可しないときは、休み終わりの通知をタップして戻る</li>
     </ol>` : `
     <ol>
       <li>回数・セット数・休みを決めて <b>はじめる</b></li>
@@ -774,6 +783,17 @@ syncNative();
 if (NATIVE && NATIVE.sessionState) {
   const st = NATIVE.sessionState();
   if (st) { try { window.onNativeSession(JSON.parse(st)); } catch {} }
+}
+if (NATIVE && NATIVE.overlayAllowed) {
+  $('autoPanel').style.display = '';
+  $('autoBtn').addEventListener('click', () => NATIVE.openOverlaySettings());
+  window.onOverlayStatus = ok => {
+    $('autoText').textContent = ok
+      ? '休みが終わったら、自動でこの画面に戻る。画面が消えていれば、そのまま次のセットのカウントダウンに入る'
+      : '今は、休み終わりの通知をタップして戻る。自動で戻すには、次の画面で「腹筋カウンター」の「他のアプリの上に重ねて表示」を許可する';
+    $('autoBtn').style.display = ok ? 'none' : '';
+  };
+  window.onOverlayStatus(autoReturn());
 }
 if (NATIVE) {
   $('healthPanel').style.display = '';

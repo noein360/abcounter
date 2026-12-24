@@ -108,6 +108,7 @@ class MainActivity : ComponentActivity() {
             override fun onPageFinished(view: WebView, url: String) {
                 pageReady = true
                 pushHealthStatus()
+                pushOverlayStatus()
                 maybeAutoStart()
             }
         }
@@ -179,8 +180,15 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         resumed = true
+        if (pageReady) pushOverlayStatus()
         maybeAutoStart()
         AbWidget.updateAll(this)
+    }
+
+    /** 休み終わりに自動で戻れるか（「他のアプリの上に重ねて表示」の許可）を画面に伝える */
+    private fun pushOverlayStatus() {
+        val ok = android.provider.Settings.canDrawOverlays(this)
+        web.evaluateJavascript("window.onOverlayStatus && window.onOverlayStatus($ok)", null)
     }
 
     /** 画面に、Google Health と連携できるか・しているかを伝える */
@@ -229,6 +237,22 @@ class MainActivity : ComponentActivity() {
         /** トレーニング中なら今の状態（JSON）、そうでなければ空文字 */
         @JavascriptInterface
         fun sessionState(): String = CounterService.stateJson ?: ""
+
+        @JavascriptInterface
+        fun overlayAllowed(): Boolean = android.provider.Settings.canDrawOverlays(this@MainActivity)
+
+        /** 「他のアプリの上に重ねて表示」の設定画面を開く */
+        @JavascriptInterface
+        fun openOverlaySettings() = runOnUiThread {
+            runCatching {
+                startActivity(
+                    android.content.Intent(
+                        android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        android.net.Uri.parse("package:$packageName"),
+                    )
+                )
+            }
+        }
 
         @JavascriptInterface
         fun startAccel() = runOnUiThread { setAccel(true) }
