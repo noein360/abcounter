@@ -829,6 +829,10 @@ if (NATIVE && NATIVE.ghLogin) {
     e.preventDefault();
     if (confirm('GitHub との連携を外す？')) { NATIVE.ghUnlink(); ghShow(); }
   });
+  // キーボードが出て画面が縮んだら、入力欄が見えるところまでスクロールする
+  const ghIntoView = () => { if (document.activeElement === $('ghText')) $('ghText').scrollIntoView({ block: 'center', behavior: 'smooth' }); };
+  $('ghText').addEventListener('focus', () => setTimeout(ghIntoView, 350));
+  window.addEventListener('resize', ghIntoView);
   $('ghSend').addEventListener('click', () => {
     const text = $('ghText').value.trim();
     if (!text) { $('ghMsg').textContent = '何か書いてから送って'; return; }
