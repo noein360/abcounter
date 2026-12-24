@@ -253,9 +253,9 @@ class CounterService : Service() {
                         delay(min(left, 500L))
                     }
                     if (stop) break
+                    // 休みが終わったら、戻ってくるのを待たずに次のセットのカウントダウンに入る
                     vRestEnd()
-                    waitResume(s)
-                    if (stop) break
+                    bringBack()
                 } else {
                     vAllDone()
                 }
@@ -334,21 +334,16 @@ class CounterService : Service() {
     }
 
     /**
-     * 「他のアプリの上に重ねて表示」が許可されていれば、通知を待たずに戻る。
-     * 画面を使っているときはアプリの画面を前に出す（画面側が次のセットを始める）。
-     * 画面が消えているときは、そのまま次のセットのカウントダウンに入る。
-     * 許可がなければ、または機種の制限で開けなければ、通知のタップを待つ。
+     * 休み終わりに、ほかのアプリを使っていたらこのアプリの画面を前に出す
+     * （「他のアプリの上に重ねて表示」が許可されているときだけできる）。
+     * 画面が消えているときは何もしない。次のセットはどちらでも勝手に始まる。
      */
     private fun bringBack() {
         if (stop || !Settings.canDrawOverlays(this)) return
-        if (!getSystemService(PowerManager::class.java).isInteractive) {
-            resumeSignal?.complete(Unit)
-            return
-        }
+        if (!getSystemService(PowerManager::class.java).isInteractive) return
         runCatching {
             startActivity(
                 Intent(this, MainActivity::class.java)
-                    .putExtra(MainActivity.EXTRA_RESUME, true)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             )
         }

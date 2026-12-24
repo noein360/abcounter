@@ -671,7 +671,7 @@ window.onNativeSession = st => {
     case 'countdown': show('ポケットに入れて構える', st.remain, setText); checkVolume(); break;
     case 'still': show('止まるのを待つ', '…', setText); break;
     case 'count': show('転がす', st.count, setText); break;
-    case 'rest': show('休み', st.remain, `次は ${st.set + 1} / ${st.sets} セット\nほかのアプリを使ってOK。${autoReturn() ? '終わったら自動でこの画面に戻る' : '終わったら通知で知らせる'}`); break;
+    case 'rest': show('休み', st.remain, `次は ${st.set + 1} / ${st.sets} セット\nほかのアプリを使ってOK。終わったら8秒後に次のセットが始まる`); break;
     case 'wait': show('休み終わり', '', `次は ${st.set + 1} / ${st.sets} セット`); break;
   }
   if (st.phase === 'rest' || st.phase === 'wait') mergePending();
@@ -738,8 +738,8 @@ const GUIDE = [
       <li>8秒のあいだに、画面を消してポケットに入れて構える</li>
       <li>ブッと鳴ったら転がす。画面が消えていても数える</li>
       <li>目標の回数で休みに入る。休みのあいだは、ほかのアプリを使ってOK</li>
-      <li>休みが終わると、自動でこの画面に戻って8秒後に次のセット（画面が消えていれば、そのまま8秒後に始まる）</li>
-      <li>自動で戻すには、下のほうの「休み終わり」で一度だけ許可する。許可しないときは、休み終わりの通知をタップして戻る</li>
+      <li>休みが終わると鳴って、8秒後に次のセットが勝手に始まる。ポケットに入れたままでいい</li>
+      <li>ほかのアプリを使っていたときにこの画面へ戻すには、下のほうの「休み終わり」で一度だけ許可する</li>
     </ol>` : `
     <ol>
       <li>回数・セット数・休みを決めて <b>はじめる</b></li>
@@ -789,8 +789,8 @@ if (NATIVE && NATIVE.overlayAllowed) {
   $('autoBtn').addEventListener('click', () => NATIVE.openOverlaySettings());
   window.onOverlayStatus = ok => {
     $('autoText').textContent = ok
-      ? '休みが終わったら、自動でこの画面に戻る。画面が消えていれば、そのまま次のセットのカウントダウンに入る'
-      : '今は、休み終わりの通知をタップして戻る。自動で戻すには、次の画面で「腹筋カウンター」の「他のアプリの上に重ねて表示」を許可する';
+      ? '休みが終わったら、ほかのアプリを使っていてもこの画面に戻る。次のセットは8秒後に勝手に始まる'
+      : '次のセットは8秒後に勝手に始まる。ほかのアプリを使っていたときにこの画面へ戻すには、次の画面で「腹筋カウンター」の「他のアプリの上に重ねて表示」を許可する';
     $('autoBtn').style.display = ok ? 'none' : '';
   };
   window.onOverlayStatus(autoReturn());
