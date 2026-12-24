@@ -56,17 +56,32 @@ object GitHub {
         while (System.currentTimeMillis() < until) {
             delay(interval * 1000L)
             if (cancelled()) throw Exception("取り消した")
-            val o = postForm(
-                "https://github.com/login/oauth/access_token",
-                mapOf(
-                    "client_id" to CLIENT_ID,
-                    "device_code" to dc.deviceCode,
-                    "grant_type" to "urn:ietf:params:oauth:grant-type:device_code",
-                ),
-            )
+            // 承認ページを開いているあいだはアプリが裏に回り、機種の設定によっては通信が止められる。
+            // つながらなくても期限まで確かめ続け、アプリに戻ってきたときに連携を終える
+            val o = try {
+                postForm(
+                    "https://github.com/login/oauth/access_token",
+                    mapOf(
+                        "client_id" to CLIENT_ID,
+                        "device_code" to dc.deviceCode,
+                        "grant_type" to "urn:ietf:params:oauth:grant-type:device_code",
+                    ),
+                )
+            } catch (e: java.io.IOException) {
+                continue
+            }
             val token = o.optString("access_token")
             if (token.isNotEmpty()) {
-                val login = JSONObject(request("GET", "https://api.github.com/user", token, null).second).getString("login")
+                var login: String? = null
+                while (login == null && System.currentTimeMillis() < until) {
+                    if (cancelled()) throw Exception("取り消した")
+                    try {
+                        login = JSONObject(request("GET", "https://api.github.com/user", token, null).second).getString("login")
+                    } catch (e: java.io.IOException) {
+                        delay(2000)
+                    }
+                }
+                if (login == null) throw Exception("通信できなかった。もう一度やり直して")
                 ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                     .putString(KEY_TOKEN, token).putString(KEY_LOGIN, login).apply()
                 return@withContext login
