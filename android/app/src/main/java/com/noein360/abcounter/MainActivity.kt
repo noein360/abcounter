@@ -152,6 +152,12 @@ class MainActivity : ComponentActivity() {
             vib.vibrate(VibrationEffect.createWaveform(timings, -1))
         }
 
+        /** 音楽・メディアの音量（Web の音はこの音量で鳴る）。0 なら音が聞こえない */
+        @JavascriptInterface
+        fun mediaVolume(): Int =
+            getSystemService(android.media.AudioManager::class.java)
+                .getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+
         @JavascriptInterface
         fun keepScreenOn(on: Boolean) = runOnUiThread {
             if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

@@ -71,6 +71,7 @@
   #run .state { font-size: 22px; color: var(--sub); }
   #run .count { font-size: 160px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
   #run .set { font-size: 20px; color: var(--sub); }
+  #run .warn { font-size: 18px; color: var(--warn); text-align: center; padding: 0 20px; min-height: 1.4em; }
   #run .hold { position: absolute; bottom: 40px; color: #555; font-size: 14px; }
   #run .holdbar { position: absolute; bottom: 24px; left: 15%; width: 70%; height: 4px; background: #222; border-radius: 2px; }
   #run .holdbar i { display: block; height: 100%; width: 0; background: var(--danger); border-radius: 2px; }
@@ -158,6 +159,7 @@
   <div class="state" id="rState">構えて待つ</div>
   <div class="count" id="rCount">0</div>
   <div class="set" id="rSet"></div>
+  <div class="warn" id="rWarn"></div>
   <div class="hold">長押しで終了</div>
   <div class="holdbar"><i id="holdFill"></i></div>
 </div>
@@ -433,7 +435,8 @@ $('calib').addEventListener('click', async () => {
   try {
     await startSensor(); await waitForGravity();
     show('ポケットに入れて構える', 5, 'ブッと鳴ったら2回転がす');
-    for (let t = 5; t > 0 && !session.stop; t--) { show(null, t); await sleep(1000); }
+    for (let t = 5; t > 0 && !session.stop; t--) { show(null, t); checkVolume(); await sleep(1000); }
+    $('rWarn').textContent = '';
     if (session.stop) return;
     await waitStill();
     base = grav.slice();
@@ -457,6 +460,7 @@ $('calib').addEventListener('click', async () => {
     message = err.message;
   } finally {
     stopSensor(); releaseAwake();
+    $('rWarn').textContent = '';
     $('run').classList.remove('on');
     session = null;
     showThresholds();
@@ -476,6 +480,16 @@ $('test').addEventListener('click', () => {
   try { r = navigator.vibrate([500, 150, 500]); } catch (err) { r = 'エラー: ' + err.message; }
   $('meter').textContent = `バイブ: vibrate() の結果 = ${r}（true なら命令は通っている）`;
 });
+
+// 「音も鳴らす」なのにスマホの音量が0のときに知らせる（アプリの中だけ。ブラウザでは音量が分からない）
+function checkVolume() {
+  let msg = '';
+  try {
+    if (NATIVE && NATIVE.mediaVolume && $('sound').checked && NATIVE.mediaVolume() === 0)
+      msg = '音量が0になっている。音量ボタンで上げて';
+  } catch {}
+  $('rWarn').textContent = msg;
+}
 
 // ---------- 計測 ----------
 let session = null;
@@ -502,7 +516,8 @@ async function runSession() {
       // 構えて3秒待ち、その向きを基準にする
       const wait = s === 1 ? 8 : 3;  // 1セット目はポケットに入れて構えるまで長めに待つ
       show('ポケットに入れて構える', wait, `${s} / ${sets} セット`);
-      for (let t = wait; t > 0 && !session.stop; t--) { show(null, t); await sleep(1000); }
+      for (let t = wait; t > 0 && !session.stop; t--) { show(null, t); checkVolume(); await sleep(1000); }
+      $('rWarn').textContent = '';
       if (session.stop) break;
       show('止まるのを待つ', '…');
       await waitStill();
@@ -525,6 +540,7 @@ async function runSession() {
     alert(err.message);
   } finally {
     stopSensor(); releaseAwake();
+    $('rWarn').textContent = '';
     $('run').classList.remove('on');
     session = null;
     renderHistory();
