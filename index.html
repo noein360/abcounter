@@ -71,6 +71,8 @@
   #run .state { font-size: 22px; color: var(--sub); }
   #run .count { font-size: 160px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
   #run .set { font-size: 20px; color: var(--sub); }
+  #run .set { white-space: pre-line; text-align: center; }
+  #run #rNext { width: auto; padding: 14px 32px; display: none; }
   #run .warn { font-size: 18px; color: var(--warn); text-align: center; padding: 0 20px; min-height: 1.4em; }
   #run .hold { position: absolute; bottom: 40px; color: #555; font-size: 14px; }
   #run .holdbar { position: absolute; bottom: 24px; left: 15%; width: 70%; height: 4px; background: #222; border-radius: 2px; }
@@ -109,7 +111,7 @@
   </div>
 
   <button id="start">はじめる</button>
-  <p class="center" style="margin:0;font-size:13px">押したら、スマホを太ももの前ポケットに入れて構える。<br>8秒後に「ブッ」と鳴ったら開始。2セット目からは休みのあと3秒で始まる。</p>
+  <p class="center" style="margin:0;font-size:13px">押したら、スマホを太ももの前ポケットに入れて構える。<br><span id="startHint">8秒後に「ブッ」と鳴ったら開始。2セット目からは休みのあと3秒で始まる。</span></p>
 
   <div class="panel">
     <div style="margin-bottom:6px;color:var(--sub);font-size:14px">記録</div>
@@ -160,6 +162,7 @@
   <div class="count" id="rCount">0</div>
   <div class="set" id="rSet"></div>
   <div class="warn" id="rWarn"></div>
+  <button id="rNext">次のセットへ</button>
   <div class="hold">長押しで終了</div>
   <div class="holdbar"><i id="holdFill"></i></div>
 </div>
@@ -431,7 +434,7 @@ function releaseAwake() {
   try { wakeLock && wakeLock.release(); } catch {} wakeLock = null;
 }
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && session) keepAwake();
+  if (document.visibilityState === 'visible' && session && !session.native) keepAwake();
 });
 
 // ---------- 自動で調整する ----------
@@ -518,6 +521,8 @@ function show(state, count, setText) {
 }
 
 async function runSession() {
+  // アプリの中では、Android 側（裏で動く仕組み）が数える。画面を消しても止まらない
+  if (NATIVE && NATIVE.startSession) return runNative();
   const target = Math.max(1, +$('target').value || 10);
   const sets = Math.max(1, +$('sets').value || 3);
   const rest = Math.max(10, +$('rest').value || 90);
@@ -614,6 +619,59 @@ window.autoStart = async () => {
   unlockAudio(); saveSettings(); runSession();
 };
 
+// ---------- アプリの中：Android 側で数える ----------
+function runNative() {
+  const cfg = {
+    target: clampSetting('target', $('target').value),
+    sets: clampSetting('sets', $('sets').value),
+    rest: clampSetting('rest', $('rest').value),
+    swing: clampSetting('swing', $('swing').value),
+    sound: $('sound').checked,
+  };
+  session = { native: true, stop: false, before: summarize(loadLog()) };
+  $('run').classList.add('on');
+  show('準備中', '…', '');
+  NATIVE.startSession(JSON.stringify(cfg));
+}
+// Android 側で数えた記録を、こちらの記録に取り込む
+function mergePending() {
+  if (!NATIVE || !NATIVE.takePending) return;
+  let arr = [];
+  try { arr = JSON.parse(NATIVE.takePending() || '[]'); } catch {}
+  if (arr.length) { const log = loadLog(); log.push(...arr); saveLog(log); }
+}
+// Android 側から、状態が変わるたびに呼ばれる
+window.onNativeSession = st => {
+  if (st.phase === 'end') {
+    $('rWarn').textContent = '';
+    $('rNext').style.display = 'none';
+    $('run').classList.remove('on');
+    const before = session && session.before;
+    session = null;
+    mergePending();
+    renderHistory();
+    if (st.message) alert(st.message);
+    if (st.done && st.done.length && before) celebrate(before, summarize(loadLog()));
+    return;
+  }
+  if (!session) session = { native: true, stop: false, before: summarize(loadLog()) };
+  $('run').classList.add('on');
+  $('rNext').style.display = st.phase === 'wait' ? 'block' : 'none';
+  if (st.phase !== 'countdown') $('rWarn').textContent = '';
+  const setText = `${st.set} / ${st.sets} セット`;
+  switch (st.phase) {
+    case 'countdown': show('ポケットに入れて構える', st.remain, setText); checkVolume(); break;
+    case 'still': show('止まるのを待つ', '…', setText); break;
+    case 'count': show('転がす', st.count, setText); break;
+    case 'rest': show('休み', st.remain, `次は ${st.set + 1} / ${st.sets} セット\nほかのアプリを使ってOK。終わったら通知で知らせる`); break;
+    case 'wait': show('休み終わり', '', `次は ${st.set + 1} / ${st.sets} セット`); break;
+  }
+  if (st.phase === 'rest' || st.phase === 'wait') mergePending();
+};
+// 「次のセットへ」（長押しでやめる処理に取られないように）
+$('rNext').addEventListener('pointerdown', e => e.stopPropagation());
+$('rNext').addEventListener('click', () => { if (NATIVE && NATIVE.resumeSession) NATIVE.resumeSession(); });
+
 // 長押し（1.5秒）で終了
 let holdTimer = null, holdStart = 0, holdRaf = 0;
 function holdDown(e) {
@@ -631,6 +689,7 @@ function holdUp() { cancelAnimationFrame(holdRaf); $('holdFill').style.width = '
 function endByHold() {
   holdUp();
   if (!session) return;
+  if (session.native) { NATIVE.stopSession(); return; }
   session.stop = true;
   session.resolveSet && session.resolveSet();
   buzz(300);
@@ -665,15 +724,22 @@ const GUIDE = [
       <li>終わると、1回と数える角度が決まる</li>
     </ol>
     <p>数え漏れや数えすぎが多いときは、これをやり直す。</p>`],
-  ['トレーニング', `
+  ['トレーニング', NATIVE ? `
     <ol>
       <li>回数・セット数・休みを決めて <b>はじめる</b>（ホーム画面のウィジェットをタップしても始まる）</li>
+      <li>8秒のあいだに、画面を消してポケットに入れて構える</li>
+      <li>ブッと鳴ったら転がす。画面が消えていても数える</li>
+      <li>目標の回数で休みに入る。休みのあいだは、ほかのアプリを使ってOK</li>
+      <li>休みが終わると通知が来る。タップして戻ると、8秒後に次のセット</li>
+    </ol>` : `
+    <ol>
+      <li>回数・セット数・休みを決めて <b>はじめる</b></li>
       <li>8秒のあいだにポケットに入れて構える（2セット目からは3秒）</li>
-      <li>ブッと鳴ったら転がす</li>
+      <li>ブッと鳴ったら転がす。画面は消さずにそのまま</li>
       <li>目標の回数で終わり。休みのカウントのあと、次のセット</li>
     </ol>`],
   ['やめるとき・記録', `
-    <p style="margin-top:0">途中でやめるときは、画面を <b>1.5秒長押し</b>。ポケットの中で触れても止まらないようにしてある。</p>
+    <p style="margin-top:0">途中でやめるときは、画面を <b>1.5秒長押し</b>${NATIVE ? '（通知の「やめる」でもいい）' : ''}。ポケットの中で触れても止まらないようにしてある。</p>
     <p>記録は自動で残る。日付をタップすると、その日の記録だけ消せる。</p>
     <p>週の目標を達成した週が続くと「連続」が増える。アプリでは、まだやっていない日の20時に通知が来る。</p>
     <p>この説明は、右上の「使い方」からいつでも見られる。</p>`],
@@ -699,8 +765,16 @@ if (!localStorage.getItem('abcounter.guide.v1')) showGuide(0);
 
 loadSettings();
 showThresholds();
+if (NATIVE && NATIVE.startSession)
+  $('startHint').textContent = '8秒後に「ブッ」と鳴ったら開始。画面は消していい。休みのあいだは、ほかのアプリを使ってOK。';
+mergePending();
 renderHistory();
 syncNative();
+// トレーニング中に画面が作り直されたら、続きを表示する
+if (NATIVE && NATIVE.sessionState) {
+  const st = NATIVE.sessionState();
+  if (st) { try { window.onNativeSession(JSON.parse(st)); } catch {} }
+}
 if (NATIVE) {
   $('healthPanel').style.display = '';
   $('healthBtn').addEventListener('click', () => NATIVE.requestHealthPermission());

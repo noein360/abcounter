@@ -36,6 +36,10 @@ class MainActivity : ComponentActivity() {
     private var pageReady = false
     private var pendingAutoStart = false
     private var resumed = false
+    // トレーニング（CounterService）の様子を画面に渡す
+    private val sessionListener: (String) -> Unit = { s ->
+        runOnUiThread { web.evaluateJavascript("window.onNativeSession && window.onNativeSession($s)", null) }
+    }
     private val autoStartRunnable = Runnable {
         web.evaluateJavascript("window.autoStart && window.autoStart()", null)
     }
@@ -61,6 +65,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_AUTOSTART = "autostart"
+        const val EXTRA_RESUME = "resume"  // トレーニング中の通知から開いたとき
     }
 
     private val notifyPermission =
@@ -117,6 +122,9 @@ class MainActivity : ComponentActivity() {
             intent?.getBooleanExtra(EXTRA_AUTOSTART, false) == true
         intent?.removeExtra(EXTRA_AUTOSTART)
 
+        CounterService.listener = sessionListener
+        handleResume(intent)
+
         Reminder.ensureChannel(this)
         Reminder.schedule(this)
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -127,6 +135,7 @@ class MainActivity : ComponentActivity() {
     // アプリが開いたままのときにウィジェットをタップした場合
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
+        handleResume(intent)
         val auto = intent.getBooleanExtra(EXTRA_AUTOSTART, false)
         intent.removeExtra(EXTRA_AUTOSTART)
         setIntent(intent)
@@ -149,7 +158,15 @@ class MainActivity : ComponentActivity() {
         web.postDelayed(autoStartRunnable, 500)
     }
 
+    /** 休み終わりの通知から開いたら、次のセットを始める */
+    private fun handleResume(intent: android.content.Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_RESUME, false) != true) return
+        intent.removeExtra(EXTRA_RESUME)
+        if (CounterService.waiting) CounterService.send(this, CounterService.ACTION_RESUME)
+    }
+
     override fun onDestroy() {
+        if (CounterService.listener === sessionListener) CounterService.listener = null
         setAccel(false)
         super.onDestroy()
     }
@@ -194,6 +211,24 @@ class MainActivity : ComponentActivity() {
         fun mediaVolume(): Int =
             getSystemService(android.media.AudioManager::class.java)
                 .getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+
+        // ---------- 裏で数えるトレーニング ----------
+        @JavascriptInterface
+        fun startSession(configJson: String) = CounterService.start(this@MainActivity, configJson)
+
+        @JavascriptInterface
+        fun stopSession() = CounterService.send(this@MainActivity, CounterService.ACTION_STOP)
+
+        @JavascriptInterface
+        fun resumeSession() = CounterService.send(this@MainActivity, CounterService.ACTION_RESUME)
+
+        /** 裏で数えた記録のうち、画面がまだ取り込んでいないもの（JSON 配列） */
+        @JavascriptInterface
+        fun takePending(): String = CounterService.takePending(this@MainActivity)
+
+        /** トレーニング中なら今の状態（JSON）、そうでなければ空文字 */
+        @JavascriptInterface
+        fun sessionState(): String = CounterService.stateJson ?: ""
 
         @JavascriptInterface
         fun startAccel() = runOnUiThread { setAccel(true) }

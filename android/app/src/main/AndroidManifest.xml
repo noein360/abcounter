@@ -5,6 +5,12 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.health.WRITE_EXERCISE" />
+    <!-- 画面を消しても裏でトレーニングを数えるため -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_HEALTH" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.HIGH_SAMPLING_RATE_SENSORS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- ヘルスコネクトが入っているか確かめるため -->
     <queries>
@@ -62,6 +68,15 @@
         <receiver
             android:name=".ReminderReceiver"
             android:exported="false" />
+
+        <service
+            android:name=".CounterService"
+            android:exported="false"
+            android:foregroundServiceType="health|specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Counts ab-roller reps with the accelerometer while the screen is off" />
+        </service>
 
         <receiver
             android:name=".MidnightReceiver"

@@ -22,6 +22,15 @@ object Store {
             .apply()
     }
 
+    /** トレーニング中（CounterService）に1セットぶん足す。画面に戻れば画面の記録で上書きされる */
+    @Synchronized
+    fun append(context: Context, entry: org.json.JSONObject) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val arr = runCatching { JSONArray(prefs.getString(KEY_LOG, "[]")) }.getOrElse { JSONArray() }
+        arr.put(entry)
+        prefs.edit().putString(KEY_LOG, arr.toString()).apply()
+    }
+
     data class Summary(
         val goal: Int,
         val weekDone: Int,
