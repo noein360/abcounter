@@ -37,6 +37,25 @@ class MainActivity : ComponentActivity() {
     private var pendingAutoStart = false
     private var resumed = false
 
+    // WebView にセンサーの値が来ないとき、こちらで読んで渡す
+    private var accelOn = false
+    private val accelListener = object : android.hardware.SensorEventListener {
+        override fun onSensorChanged(e: android.hardware.SensorEvent) {
+            val (x, y, z) = Triple(e.values[0], e.values[1], e.values[2])
+            web.evaluateJavascript("window.onNativeAccel && window.onNativeAccel($x,$y,$z)", null)
+        }
+        override fun onAccuracyChanged(s: android.hardware.Sensor?, a: Int) {}
+    }
+    private fun setAccel(on: Boolean) {
+        if (on == accelOn) return
+        val sm = getSystemService(android.hardware.SensorManager::class.java)
+        if (on) {
+            val acc = sm.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER) ?: return
+            sm.registerListener(accelListener, acc, android.hardware.SensorManager.SENSOR_DELAY_GAME)
+        } else sm.unregisterListener(accelListener)
+        accelOn = on
+    }
+
     companion object {
         const val EXTRA_AUTOSTART = "autostart"
     }
@@ -112,9 +131,18 @@ class MainActivity : ComponentActivity() {
     private fun maybeAutoStart() {
         if (!pendingAutoStart || !pageReady || !resumed) return
         pendingAutoStart = false
+        // タップしていないと WebView が「操作中」にならず、センサーの値が来ないことがあるので、こちらで操作中にする
+        web.isFocusable = true
+        web.isFocusableInTouchMode = true
+        web.requestFocus()
         web.postDelayed({
             web.evaluateJavascript("window.autoStart && window.autoStart()", null)
         }, 500)
+    }
+
+    override fun onDestroy() {
+        setAccel(false)
+        super.onDestroy()
     }
 
     override fun onPause() {
@@ -157,6 +185,12 @@ class MainActivity : ComponentActivity() {
         fun mediaVolume(): Int =
             getSystemService(android.media.AudioManager::class.java)
                 .getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+
+        @JavascriptInterface
+        fun startAccel() = runOnUiThread { setAccel(true) }
+
+        @JavascriptInterface
+        fun stopAccel() = runOnUiThread { setAccel(false) }
 
         @JavascriptInterface
         fun keepScreenOn(on: Boolean) = runOnUiThread {

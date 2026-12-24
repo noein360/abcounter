@@ -356,10 +356,16 @@ let onAngle = null;           // 角度が更新されるたびに呼ばれる
 let base = null;              // 構えたときの重力の向き
 const ALPHA = 0.15;           // 低域フィルタの強さ（小さいほどなめらか）
 
+let nativeFeed = false;      // Android 側からセンサーの値をもらっているとき
 function onMotion(e) {
+  if (nativeFeed) return;
   const a = e.accelerationIncludingGravity;
   if (!a || a.x == null) return;
-  const v = [a.x, a.y, a.z];
+  feed([a.x, a.y, a.z]);
+}
+// Android 側から呼ばれる（WebView にセンサーの値が来ないときの代わり）
+window.onNativeAccel = (x, y, z) => { if (nativeFeed) feed([x, y, z]); };
+function feed(v) {
   grav = grav ? grav.map((g, i) => g + ALPHA * (v[i] - g)) : v;
   if (onAngle) onAngle(angleFromBase());
 }
@@ -380,6 +386,8 @@ async function startSensor() {
 }
 function stopSensor() {
   if (listening) { window.removeEventListener('devicemotion', onMotion); listening = false; }
+  if (nativeFeed) { try { NATIVE.stopAccel(); } catch {} nativeFeed = false; }
+  grav = null;  // 次に始めるときは、新しい値が来るまで待つ
   onAngle = null;
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -398,7 +406,10 @@ async function waitStill() {
   }
 }
 async function waitForGravity() {
-  for (let i = 0; i < 100 && !grav; i++) await sleep(50);  // 最大5秒
+  for (let i = 0; i < 30 && !grav; i++) await sleep(50);
+  // 1.5秒たっても来なければ、Android 側でセンサーを読んでもらう
+  if (!grav && NATIVE && NATIVE.startAccel) { nativeFeed = true; NATIVE.startAccel(); }
+  for (let i = 0; i < 70 && !grav; i++) await sleep(50);  // 合わせて最大5秒
   if (!grav) throw new Error('センサーの値が来ない（https で開いているか確認）');
 }
 
