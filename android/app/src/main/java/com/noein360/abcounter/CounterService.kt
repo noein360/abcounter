@@ -56,7 +56,8 @@ import kotlin.math.sqrt
  */
 class CounterService : Service() {
 
-    data class Config(val target: Int, val sets: Int, val rest: Int, val swing: Double, val sound: Boolean)
+    data class Config(val target: Int, val sets: Int, val rest: Int, val swing: Double, val sound: Boolean,
+                      val ex: String = "roller", val name: String = "腹筋ローラー", val maxSwing: Double = 90.0)
 
     companion object {
         const val ACTION_START = "start"
@@ -74,7 +75,6 @@ class CounterService : Service() {
         // 低域フィルタ。Web 版の「1回ごとに 0.15 ずつ寄せる」を 50 回/秒のときと同じ速さになるよう時間で決める。
         // 画面を消すとセンサーの値の届く間隔が変わる機種があるので、回数ではなく測った時刻で計算する
         private val TAU = -0.02 / Math.log(0.85)   // 約0.12秒
-        private const val MAX_SWING = 90.0      // これより大きい動きはポケットの出し入れとみなす
         private const val COUNTDOWN = 8         // 構えるまでの秒数
 
         /** 動いているあいだの最新の状態（JSON）。止まっていれば null */
@@ -187,6 +187,10 @@ class CounterService : Service() {
             rest = o.optInt("rest", 90).coerceIn(10, 600),
             swing = o.optDouble("swing", 15.0).coerceIn(5.0, 90.0),
             sound = o.optBoolean("sound", true),
+            ex = o.optString("ex", "roller"),
+            name = o.optString("name", "腹筋ローラー"),
+            // これより大きい動きはポケットの出し入れとみなす
+            maxSwing = o.optDouble("maxSwing", 90.0).coerceIn(30.0, 170.0),
         )
     }.getOrDefault(Config(10, 3, 90, 15.0, true))
 
@@ -305,7 +309,7 @@ class CounterService : Service() {
                 if (a > low + swing) { up = true; peak = a }
             } else {
                 peak = max(peak, a)
-                if (a < peak - swing && peak - low > MAX_SWING) {
+                if (a < peak - swing && peak - low > cfg.maxSwing) {
                     up = false; low = a   // ポケットの出し入れは数えない
                 } else if (a < peak - swing && now - lastRep > 700) {
                     range = max(range, peak - low)
@@ -364,6 +368,7 @@ class CounterService : Service() {
             .put("time", Instant.now().toString())
             .put("reps", reps)
             .put("range", range)
+            .put("ex", cfg.ex)
         addPending(this, e)
         Store.append(this, e)
         AbWidget.updateAll(this)
@@ -380,6 +385,7 @@ class CounterService : Service() {
         getSystemService(NotificationManager::class.java).cancel(ID_REST)
         val end = JSONObject()
             .put("phase", "end")
+            .put("ex", cfg.ex)
             .put("done", JSONArray(done))
             .put("startedAt", startedAt)
             .put("endedAt", System.currentTimeMillis())
@@ -389,7 +395,7 @@ class CounterService : Service() {
         val endedAt = System.currentTimeMillis()
         if (done.isNotEmpty() && scope.isActive) {
             scope.launch {
-                val ok = runCatching { Health.recordSession(this@CounterService, startedAt, endedAt, done) }
+                val ok = runCatching { Health.recordSession(this@CounterService, startedAt, endedAt, done, cfg.name) }
                     .getOrDefault(false)
                 if (ok) Toast.makeText(this@CounterService, "Google Health に記録した", Toast.LENGTH_SHORT).show()
                 shutdown()
@@ -420,6 +426,7 @@ class CounterService : Service() {
     private fun post(phase: String, set: Int, count: Int = -1, remain: Int = -1, restEnd: Long = 0) {
         val o = JSONObject()
             .put("phase", phase)
+            .put("ex", cfg.ex)
             .put("set", set)
             .put("sets", cfg.sets)
             .put("target", cfg.target)
@@ -489,7 +496,7 @@ class CounterService : Service() {
         )
         val b = Notification.Builder(this, CH_SESSION)
             .setSmallIcon(R.drawable.ic_notify)
-            .setContentTitle("腹筋ローラー")
+            .setContentTitle(cfg.name)
             .setContentText(text)
             .setOngoing(true)
             .setOnlyAlertOnce(true)

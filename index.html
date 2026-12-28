@@ -40,6 +40,15 @@
   .week { display: flex; gap: 8px; align-items: center; }
   .dot { width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--line); display: grid; place-items: center;
     font-size: 12px; color: var(--sub); }
+  .dot.today { border-color: var(--warn); }
+  .dotcol { text-align: center; font-size: 10px; color: var(--sub); line-height: 1.6; }
+  .chips { display: flex; gap: 8px; margin-top: 12px; }
+  .chips button { flex: 1; padding: 10px 2px; font-size: 14px; background: var(--line); color: var(--text); font-weight: 500; }
+  .chips button.on { background: var(--accent); color: #0b0d10; font-weight: 700; }
+  #todayTitle { font-size: 22px; font-weight: 700; }
+  .planrow { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
+  .planrow select { flex: 1; font-size: 16px; padding: 8px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--bg); color: var(--text); }
   .dot.on { background: var(--accent); border-color: var(--accent); color: #0b0d10; font-weight: 700; }
   .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
   .stat { background: var(--bg); border-radius: 10px; padding: 8px; text-align: center; }
@@ -88,26 +97,37 @@
   <div id="notice"></div>
 
   <div class="panel">
+    <div id="todayTitle"></div>
+    <div class="meter" id="todaySub" style="margin-top:4px"></div>
+    <div class="chips" id="chips"></div>
+  </div>
+
+  <div class="panel">
     <div class="row" style="margin-bottom:10px">
-      <label style="color:var(--text);font-size:15px">今週 <b id="weekCount">0</b> / <b id="weekGoalShow">2</b> 日</label>
+      <label style="color:var(--text);font-size:15px">今週 <b id="weekCount">0</b> / <span id="weekPlan">6</span> 日<span style="color:var(--sub);font-size:13px">（目標 <span id="weekGoalShow">2</span>日）</span></label>
       <span class="meter" id="weekStreak"></span>
     </div>
     <div class="week" id="weekDots"></div>
     <div class="stats">
-      <div class="stat"><b id="totalReps">0</b><span>累計の回数</span></div>
+      <div class="stat"><b id="totalReps">0</b><span id="totalLabel">累計の回数</span></div>
       <div class="stat"><b id="totalDays">0</b><span>やった日数</span></div>
-      <div class="stat"><b id="bestRange">-</b><span>自己ベスト（伸び）</span></div>
+      <div class="stat"><b id="bestRange">-</b><span id="bestLabel">自己ベスト（伸び）</span></div>
     </div>
-    <div style="margin-top:12px;color:var(--sub);font-size:13px">伸び（1回でどこまで転がせたか）の推移</div>
+    <div style="margin-top:12px;color:var(--sub);font-size:13px" id="progressLabel"></div>
     <canvas id="progress" width="600" height="200" style="height:100px;margin-top:4px"></canvas>
   </div>
 
   <div class="panel">
-    <div class="row"><label>1セットの回数</label><input id="target" type="number" min="1" max="50" value="10"></div>
+    <div style="margin-bottom:8px;color:var(--sub);font-size:14px"><span class="exName"></span>の設定</div>
+    <div class="row"><label>1セットの回数</label><input id="target" type="number" min="1" max="100" value="10"></div>
     <div class="row" style="margin-top:8px"><label>セット数</label><input id="sets" type="number" min="1" max="10" value="3"></div>
-    <div class="row" style="margin-top:8px"><label>セット間の休み（秒）</label><input id="rest" type="number" min="10" max="300" value="90"></div>
+    <div class="row" style="margin-top:8px"><label>セット間の休み（秒）</label><input id="rest" type="number" min="10" max="600" value="90"></div>
     <div class="row" style="margin-top:8px"><label>週の目標（日）</label><input id="weekGoal" type="number" min="1" max="7" value="2"></div>
     <div class="row" style="margin-top:8px"><label for="sound">音も鳴らす</label><input id="sound" type="checkbox" checked style="width:24px;height:24px"></div>
+    <details style="margin-top:12px">
+      <summary>曜日のメニューを変える</summary>
+      <div id="planEdit"></div>
+    </details>
   </div>
 
   <button id="start">はじめる</button>
@@ -130,16 +150,16 @@
   </div>
 
   <div class="panel">
-    <div style="margin-bottom:6px;color:var(--sub);font-size:14px">調整</div>
+    <div style="margin-bottom:6px;color:var(--sub);font-size:14px">調整（<span class="exName"></span>）</div>
     <p style="font-size:13px;color:var(--sub);margin:0 0 10px">
-      最初に一度だけやる。数え間違いが多いときもこれをやり直す。
+      種目ごとに、最初に一度だけやる。数え間違いが多いときもこれをやり直す。
     </p>
     <button class="sub" id="calib">自動で調整する</button>
     <div class="meter" id="meter" style="margin-top:8px">今の設定：伸びた判定 25度／戻った判定 10度</div>
     <details style="margin-top:10px">
       <summary>手で数字を変える</summary>
       <div class="row" style="margin-top:8px"><label>1回と数える振れ幅（度）</label><input id="swing" type="number" min="5" max="90" value="15"></div>
-      <p style="font-size:12px;color:var(--sub);margin:6px 0 0">伸びる方向にこの角度以上動いて、そこからこの角度以上戻ったら1回。数え漏れが多ければ小さく、数えすぎるなら大きくする。</p>
+      <p style="font-size:12px;color:var(--sub);margin:6px 0 0">構えた姿勢からこの角度以上動いて、そこからこの角度以上戻ったら1回。数え漏れが多ければ小さく、数えすぎるなら大きくする。</p>
     </details>
     <div style="margin-top:10px"><button class="sub" id="test">バイブと音を試す</button></div>
   </div>
@@ -195,34 +215,103 @@ const KEY = 'abcounter.v1';
 const SETTINGS = 'abcounter.settings.v1';
 
 // ---------- 設定と記録の保存 ----------
-const settingIds = ['target', 'sets', 'rest', 'swing', 'weekGoal'];
+// 種目。maxSwing より大きい動きは、ポケットの出し入れとみなして数えない
+const EX = {
+  roller: { name: '腹筋ローラー', short: 'ローラー', act: '転がす', range: '伸び', rangeNote: '1回でどこまで転がせたか',
+    maxSwing: 90, minCalib: 12, minSwing: 8, def: { target: 10, sets: 3, rest: 90, swing: 15 } },
+  pushup: { name: '腕立て', short: '腕立て', act: '腕立て', range: '深さ', rangeNote: '1回でどこまで下げたか',
+    maxSwing: 60, minCalib: 8, minSwing: 5, def: { target: 10, sets: 3, rest: 90, swing: 7 } },
+  squat: { name: 'スクワット', short: 'スクワット', act: 'スクワット', range: '深さ', rangeNote: '1回でどこまでしゃがんだか',
+    maxSwing: 130, minCalib: 25, minSwing: 15, def: { target: 15, sets: 3, rest: 60, swing: 30 } },
+};
+const EX_IDS = Object.keys(EX);
+const exOf = e => EX[e.ex] ? e.ex : 'roller';   // 種目が入っていない古い記録はローラー
+const WD = '月火水木金土日';
+const DEFAULT_PLAN = ['roller', 'pushup', 'squat', 'roller', 'pushup', 'squat', 'rest'];  // 月〜日
+let plan = DEFAULT_PLAN.slice();
+let exSettings = {};   // 種目ごとの回数・セット数・休み・振れ幅
+let cur = 'roller';    // 今選んでいる種目
+let curDay = '';       // cur を決めた日
+const todayIndex = () => (new Date().getDay() + 6) % 7;
+const todayPlan = () => plan[todayIndex()];
+const exIds = ['target', 'sets', 'rest', 'swing'];
 // 入れられる範囲（手で変な数字を入れても、この範囲に直す）
-const RANGES = { target: [1, 100, 10], sets: [1, 10, 3], rest: [10, 600, 90], swing: [5, 90, 15], weekGoal: [1, 7, 2] };
-function clampSetting(id, v) {
-  const [lo, hi, def] = RANGES[id];
+const RANGES = { target: [1, 100], sets: [1, 10], rest: [10, 600], swing: [5, 90], weekGoal: [1, 7] };
+function clampSetting(id, v, ex = cur) {
+  const [lo, hi] = RANGES[id];
+  const def = id === 'weekGoal' ? 2 : EX[ex].def[id];
   v = Math.round(Number(v));
   return Number.isFinite(v) && v !== 0 ? Math.min(hi, Math.max(lo, v)) : def;
 }
 function loadSettings() {
   try {
     const s = JSON.parse(localStorage.getItem(SETTINGS) || '{}');
-    for (const id of settingIds) if (s[id] != null) $(id).value = clampSetting(id, s[id]);
+    // 種目が1つだったころの設定は、ローラーの設定として引き継ぐ
+    const saved = s.ex || { roller: s };
+    for (const ex of EX_IDS) {
+      exSettings[ex] = { ...EX[ex].def };
+      for (const id of exIds) if (saved[ex] && saved[ex][id] != null) exSettings[ex][id] = clampSetting(id, saved[ex][id], ex);
+    }
+    if (Array.isArray(s.plan) && s.plan.length === 7) plan = s.plan.map((p, i) => p === 'rest' || EX[p] ? p : DEFAULT_PLAN[i]);
+    if (s.weekGoal != null) $('weekGoal').value = clampSetting('weekGoal', s.weekGoal);
     if (s.sound != null) $('sound').checked = s.sound;
   } catch {}
+  for (const ex of EX_IDS) exSettings[ex] = exSettings[ex] || { ...EX[ex].def };
 }
 function saveSettings() {
-  const s = {};
-  for (const id of settingIds) { s[id] = clampSetting(id, $(id).value); $(id).value = s[id]; }
-  s.sound = $('sound').checked;
-  localStorage.setItem(SETTINGS, JSON.stringify(s));
+  for (const id of exIds) { exSettings[cur][id] = clampSetting(id, $(id).value); $(id).value = exSettings[cur][id]; }
+  $('weekGoal').value = clampSetting('weekGoal', $('weekGoal').value);
+  localStorage.setItem(SETTINGS, JSON.stringify({
+    ex: exSettings, plan, weekGoal: +$('weekGoal').value, sound: $('sound').checked }));
 }
-settingIds.forEach(id => $(id).addEventListener('change', saveSettings));
+exIds.forEach(id => $(id).addEventListener('change', saveSettings));
+
+// ---------- 今日のメニューと種目の切り替え ----------
+function selectEx(ex) {
+  cur = ex;
+  for (const id of exIds) $(id).value = exSettings[ex][id];
+  document.querySelectorAll('.exName').forEach(el => { el.textContent = EX[ex].name; });
+  $('start').textContent = `${EX[ex].name}をはじめる`;
+  showThresholds();
+  renderHistory();
+}
+// 今日の種目を選ぶ（休息の日は、選んでいた種目のまま）
+function selectToday() {
+  curDay = dayStr();
+  selectEx(EX[todayPlan()] ? todayPlan() : cur);
+}
+function renderToday(s) {
+  const p = todayPlan();
+  const doneToday = s.days.get(dayStr());
+  $('todayTitle').textContent = p === 'rest' ? '今日は休息の日' : `今日は${EX[p].name}の日`;
+  $('todaySub').textContent = p !== 'rest' && doneToday && doneToday.ex.has(p) ? '今日のぶんは終わり'
+    : doneToday ? `今日は${[...doneToday.ex].map(x => EX[x].name).join('・')}をやった`
+    : p === 'rest' ? '休むのが予定どおり' : '下で別の種目にも変えられる';
+  $('chips').innerHTML = EX_IDS.map(x => `<button data-ex="${x}" class="${x === cur ? 'on' : ''}">${EX[x].short}</button>`).join('');
+  $('chips').querySelectorAll('button').forEach(b => b.addEventListener('click', () => { saveSettings(); selectEx(b.dataset.ex); }));
+}
+function renderPlanEdit() {
+  $('planEdit').innerHTML = plan.map((p, i) => `<div class="planrow"><span>${WD[i]}</span><select data-i="${i}">` +
+    [...EX_IDS, 'rest'].map(x => `<option value="${x}"${x === p ? ' selected' : ''}>${x === 'rest' ? '休息' : EX[x].name}</option>`).join('') +
+    '</select></div>').join('');
+  $('planEdit').querySelectorAll('select').forEach(el => el.addEventListener('change', () => {
+    saveSettings();   // 種目が切り替わる前に、今の数字を残す
+    plan[+el.dataset.i] = el.value;
+    saveSettings(); syncNative();
+    if (+el.dataset.i === todayIndex()) selectToday(); else renderHistory();
+  }));
+}
+// 開いたまま日付が変わったら、今日の種目に切り替える
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && !session && curDay !== dayStr()) selectToday();
+});
 $('sound').addEventListener('change', saveSettings);
 
 function loadLog() { try { return JSON.parse(localStorage.getItem(KEY) || '[]'); } catch { return []; } }
 function saveLog(log) { localStorage.setItem(KEY, JSON.stringify(log)); syncNative(); }
 function syncNative() {
   if (!NATIVE) return;
+  try { if (NATIVE.onPlanChanged) NATIVE.onPlanChanged(JSON.stringify(plan)); } catch {}
   try { NATIVE.onLogChanged(localStorage.getItem(KEY) || '[]', clampSetting('weekGoal', $('weekGoal').value)); } catch {}
 }
 function dayStr(d = new Date()) {
@@ -235,14 +324,17 @@ function weekStart(d) {
   x.setDate(x.getDate() - ((x.getDay() + 6) % 7));
   return x;
 }
-function summarize(log) {
+// 週の達成は全種目、回数と伸び・深さは種目（ex）ごと
+function summarize(log, ex = cur) {
   const goal = clampSetting('weekGoal', $('weekGoal').value);
-  const days = new Map();  // date -> { reps, range }
+  const days = new Map();  // date -> { reps, range, ex（その日にやった種目） }
   for (const e of log) {
-    const d = days.get(e.date) || { reps: 0, range: 0 };
+    const d = days.get(e.date) || { reps: 0, range: 0, ex: new Set() };
+    d.ex.add(exOf(e));
+    days.set(e.date, d);
+    if (exOf(e) !== ex) continue;
     d.reps += e.reps || 0;
     d.range = Math.max(d.range, e.range || 0);
-    days.set(e.date, d);
   }
   const totalReps = [...days.values()].reduce((a, d) => a + d.reps, 0);
   const best = Math.max(0, ...[...days.values()].map(d => d.range));
@@ -260,15 +352,21 @@ function summarize(log) {
     if (weekDays(w) >= goal) streak++; else break;
   }
   const series = [...days.keys()].sort().map(d => ({ date: d, range: days.get(d).range })).filter(x => x.range > 0);
-  return { goal, days, totalReps, totalDays: days.size, best, thisWeek, weekDone, streak, series };
+  return { goal, days, totalReps, totalDays: [...days.values()].filter(d => d.ex.has(ex)).length, best, thisWeek, weekDone, streak, series };
 }
 function renderStats() {
   const s = summarize(loadLog());
+  const x = EX[cur];
+  renderToday(s);
+  $('weekPlan').textContent = plan.filter(p => p !== 'rest').length;
+  $('totalLabel').textContent = `${x.short}の累計`;
+  $('bestLabel').textContent = `自己ベスト（${x.range}）`;
+  $('progressLabel').textContent = `${x.name}の${x.range}（${x.rangeNote}）の推移`;
   $('weekCount').textContent = s.weekDone;
   $('weekGoalShow').textContent = s.goal;
   $('weekStreak').textContent = s.streak ? `${s.streak}週つづけて達成` : '';
   $('weekDots').innerHTML = s.thisWeek.map((d, i) =>
-    `<div class="dot${s.days.has(d) ? ' on' : ''}">${'月火水木金土日'[i]}</div>`).join('');
+    `<div class="dotcol"><div class="dot${s.days.has(d) ? ' on' : i === todayIndex() && plan[i] !== 'rest' ? ' today' : ''}" style="margin:0 auto">${WD[i]}</div>${plan[i] === 'rest' ? '休息' : EX[plan[i]].short}</div>`).join('');
   $('totalReps').textContent = s.totalReps;
   $('totalDays').textContent = s.totalDays;
   $('bestRange').textContent = s.best ? s.best + '度' : '-';
@@ -277,44 +375,51 @@ function renderStats() {
   g.clearRect(0, 0, W, H);
   const pts = s.series.slice(-30);
   if (!pts.length) {
-    g.fillStyle = '#9aa5b1'; g.font = '24px sans-serif'; g.fillText('記録がたまると、ここに伸びの推移が出る', 20, H / 2);
+    g.fillStyle = '#9aa5b1'; g.font = '24px sans-serif'; g.fillText(`記録がたまると、ここに${x.range}の推移が出る`, 20, H / 2);
     return;
   }
   const max = Math.max(...pts.map(p => p.range)) * 1.15, min = 0;
-  const x = i => pts.length === 1 ? W / 2 : 20 + i / (pts.length - 1) * (W - 40);
+  const px = i => pts.length === 1 ? W / 2 : 20 + i / (pts.length - 1) * (W - 40);
   const y = v => H - 20 - (v - min) / (max - min) * (H - 40);
   g.strokeStyle = '#4fb3a9'; g.lineWidth = 4; g.beginPath();
-  pts.forEach((p, i) => i ? g.lineTo(x(i), y(p.range)) : g.moveTo(x(i), y(p.range)));
+  pts.forEach((p, i) => i ? g.lineTo(px(i), y(p.range)) : g.moveTo(px(i), y(p.range)));
   g.stroke();
   g.fillStyle = '#e8ecf1';
-  pts.forEach((p, i) => { g.beginPath(); g.arc(x(i), y(p.range), 6, 0, 7); g.fill(); });
+  pts.forEach((p, i) => { g.beginPath(); g.arc(px(i), y(p.range), 6, 0, 7); g.fill(); });
   g.fillStyle = '#9aa5b1'; g.font = '22px sans-serif';
-  g.fillText(`${pts[pts.length - 1].range}度`, Math.min(x(pts.length - 1) - 30, W - 80), y(pts[pts.length - 1].range) - 14);
+  g.fillText(`${pts[pts.length - 1].range}度`, Math.min(px(pts.length - 1) - 30, W - 80), y(pts[pts.length - 1].range) - 14);
 }
-function celebrate(before, after) {
+function celebrate(before, after, ex) {
   const msgs = [];
-  if (after.best > before.best && before.best > 0) msgs.push(`自己ベスト更新！ 伸び ${before.best}度 → ${after.best}度`);
+  if (after.best > before.best && before.best > 0) msgs.push(`${EX[ex].name}の自己ベスト更新！ ${EX[ex].range} ${before.best}度 → ${after.best}度`);
   if (before.weekDone < after.goal && after.weekDone >= after.goal) msgs.push(`今週の目標（${after.goal}日）達成！` + (after.streak > 1 ? ` ${after.streak}週つづけて` : ''));
-  if (!msgs.length) msgs.push(`おつかれさま。累計 ${after.totalReps}回`);
+  if (!msgs.length) msgs.push(`おつかれさま。${EX[ex].name}の累計 ${after.totalReps}回`);
   $('notice').innerHTML = msgs.join('<br>');
   $('notice').classList.add('on');
   if (msgs.length && (msgs[0].includes('更新') || msgs[0].includes('達成'))) beep([[990, 150], [1320, 150], [1760, 150], [2093, 400]], 40);
   setTimeout(() => $('notice').classList.remove('on'), 15000);
 }
 
+// 日付 -> [[種目, [回数, ...]], ...]
+function groupLog(log) {
+  const m = new Map();
+  for (const e of log) {
+    if (!m.has(e.date)) m.set(e.date, []);
+    const day = m.get(e.date), ex = exOf(e);
+    let g = day.find(x => x[0] === ex);
+    if (!g) day.push(g = [ex, []]);
+    g[1].push(e.reps);
+  }
+  return m;
+}
 function renderHistory() {
   renderStats();
   const log = loadLog();
-  const byDay = new Map();
-  for (const e of log) {
-    if (!byDay.has(e.date)) byDay.set(e.date, []);
-    byDay.get(e.date).push(e.reps);
-  }
+  const byDay = groupLog(log);
   const days = [...byDay.keys()].sort().reverse().slice(0, 30);
   $('history').innerHTML = days.length ? days.map(d => {
-    const reps = byDay.get(d);
     const wd = '日月火水木金土'[new Date(d + 'T00:00').getDay()];
-    return `<div class="day" data-date="${d}"><span>${d.slice(5).replace('-', '/')}（${wd}）</span><span>${reps.join('・')}回（計${reps.reduce((a, b) => a + b, 0)}回）</span></div>`;
+    return `<div class="day" data-date="${d}"><span>${d.slice(5).replace('-', '/')}（${wd}）</span><span style="text-align:right">${byDay.get(d).map(([ex, reps]) => `${EX[ex].short} ${reps.join('・')}回（計${reps.reduce((a, b) => a + b, 0)}回）`).join('<br>')}</span></div>`;
   }).join('') : '<div><span>まだ記録がない</span><span></span></div>';
   $('history').querySelectorAll('.day').forEach(el => el.addEventListener('click', () => {
     const d = el.dataset.date;
@@ -326,13 +431,8 @@ function renderHistory() {
   $('today').textContent = `${now.getMonth() + 1}/${now.getDate()}`;
 }
 function historyText() {
-  const log = loadLog();
-  const byDay = new Map();
-  for (const e of log) {
-    if (!byDay.has(e.date)) byDay.set(e.date, []);
-    byDay.get(e.date).push(e.reps);
-  }
-  return [...byDay.keys()].sort().map(d => `${d} ${byDay.get(d).join('・')}回`).join('\n');
+  const byDay = groupLog(loadLog());
+  return [...byDay.keys()].sort().map(d => `${d} ${byDay.get(d).map(([ex, reps]) => `${EX[ex].name} ${reps.join('・')}回`).join('、')}`).join('\n');
 }
 
 // ---------- バイブと音 ----------
@@ -459,23 +559,25 @@ document.addEventListener('visibilitychange', () => {
 
 // ---------- 自動で調整する ----------
 // 1. ポケットに入れて構える → 3秒後にブッ（この向きを0度にする）
-// 2. 10秒のあいだに2回転がす
+// 2. 10秒のあいだに2回やる（種目ごと）
 // 3. いちばん伸びたときの角度から、判定の角度を決める
 function showThresholds() {
-  $('meter').textContent = `今の設定：振れ幅 ${$('swing').value}度で1回`;
+  $('meter').textContent = `${EX[cur].name}の設定：振れ幅 ${$('swing').value}度で1回`;
 }
 $('swing').addEventListener('change', showThresholds);
 $('weekGoal').addEventListener('change', () => { saveSettings(); renderStats(); syncNative(); });
 
 $('calib').addEventListener('click', async () => {
   unlockAudio();
+  saveSettings();
+  const x = EX[cur];
   session = { stop: false };
   $('run').classList.add('on');
   await keepAwake();
   let message = '';
   try {
     await startSensor(); await waitForGravity();
-    show('ポケットに入れて構える', 5, 'ブッと鳴ったら2回転がす');
+    show('ポケットに入れて構える', 5, `ブッと鳴ったら${x.name}を2回`);
     for (let t = 5; t > 0 && !session.stop; t--) { show(null, t); checkVolume(); await sleep(1000); }
     $('rWarn').textContent = '';
     if (session.stop) return;
@@ -484,18 +586,18 @@ $('calib').addEventListener('click', async () => {
     V.go();
     let max = 0;
     onAngle = a => { if (a > max) max = a; };
-    for (let t = 10; t > 0 && !session.stop; t--) { show('2回転がす', t, ''); await sleep(1000); }
+    for (let t = 10; t > 0 && !session.stop; t--) { show(`${x.name}を2回`, t, ''); await sleep(1000); }
     onAngle = null;
     if (session.stop) return;
-    if (max < 12) {
+    if (max < x.minCalib) {
       buzz([100, 100, 100, 100, 100]);
-      message = `傾きが小さすぎた（最大 ${max.toFixed(0)}度）。スマホが太ももの上で動かないように、前ポケットの奥まで入れてやり直して`;
+      message = `傾きが小さすぎた（最大 ${max.toFixed(0)}度）。スマホが太ももの上で動かないように、前ポケットの奥まで入れてやり直して（設定は変えていない）`;
     } else {
-      const swing = Math.max(8, Math.round(max * 0.5));
+      const swing = Math.min(90, Math.max(x.minSwing, Math.round(max * 0.5)));
       $('swing').value = swing;
       saveSettings();
       V.allDone();
-      message = `調整できた。いちばん伸びたとき ${max.toFixed(0)}度 → 振れ幅 ${swing}度で1回と数える`;
+      message = `${x.name}を調整できた。いちばん動いたとき ${max.toFixed(0)}度 → 振れ幅 ${swing}度で1回と数える`;
     }
   } catch (err) {
     message = err.message;
@@ -549,7 +651,7 @@ async function runSession() {
   const swing = +$('swing').value || 15;
   const done = [];
   const startedAt = Date.now();
-  const before = summarize(loadLog());
+  const ex = cur, before = summarize(loadLog(), ex);
   session = { stop: false };
   $('run').classList.add('on');
   await keepAwake();
@@ -566,9 +668,9 @@ async function runSession() {
       await waitStill();
       base = grav.slice();
       V.go();
-      show('転がす', 0);
-      const { reps, range } = await countSet(target, swing);
-      if (reps > 0) { done.push(reps); recordSet(reps, range); }
+      show(EX[ex].act, 0);
+      const { reps, range } = await countSet(target, swing, EX[ex].maxSwing);
+      if (reps > 0) { done.push(reps); recordSet(reps, range, ex); }
       if (session.stop) break;
       if (s < sets) {
         V.setDone();
@@ -587,13 +689,12 @@ async function runSession() {
     $('run').classList.remove('on');
     session = null;
     renderHistory();
-    if (done.length) celebrate(before, summarize(loadLog()));
+    if (done.length) celebrate(before, summarize(loadLog(), ex), ex);
     if (done.length && NATIVE) { try { NATIVE.recordSession(startedAt, Date.now(), JSON.stringify(done)); } catch {} }
   }
 }
 
-const MAX_SWING = 90;
-function countSet(target, swing) {
+function countSet(target, swing, maxSwing) {
   // 伸びる方向（基準から離れる向き）に swing 度以上動き、
   // そこから swing 度以上戻ったら1回。姿勢やスマホの位置が少しずれても数えられる。
   return new Promise(resolve => {
@@ -607,8 +708,8 @@ function countSet(target, swing) {
       } else {
         peak = Math.max(peak, angle);
         const now = performance.now();
-        if (angle < peak - swing && peak - low > MAX_SWING) {
-          // 90度を超える動きは、ポケットから出し入れした動きとみなして数えない
+        if (angle < peak - swing && peak - low > maxSwing) {
+          // 大きすぎる動きは、ポケットから出し入れした動きとみなして数えない
           up = false; low = angle;
         } else if (angle < peak - swing && now - lastRep > 700) {
           range = Math.max(range, peak - low);
@@ -623,9 +724,9 @@ function countSet(target, swing) {
   });
 }
 
-function recordSet(reps, range) {
+function recordSet(reps, range, ex) {
   const log = loadLog();
-  log.push({ date: dayStr(), time: new Date().toISOString(), reps, range });
+  log.push({ date: dayStr(), time: new Date().toISOString(), reps, range, ex });
   saveLog(log);
 }
 
@@ -636,6 +737,8 @@ window.autoStart = async () => {
   // 画面が前に出るまで待つ（最大3秒）
   for (let i = 0; i < 30 && document.visibilityState !== 'visible'; i++) await sleep(100);
   if (session) return;  // 待っているあいだに別の呼び出しで始まっていたら何もしない
+  saveSettings(); selectToday();
+  if (todayPlan() === 'rest') return;  // 休息の日は、開くだけ（やるなら種目を選んで始める）
   unlockAudio(); saveSettings(); runSession();
 };
 
@@ -647,6 +750,7 @@ function runNative() {
     rest: clampSetting('rest', $('rest').value),
     swing: clampSetting('swing', $('swing').value),
     sound: $('sound').checked,
+    ex: cur, name: EX[cur].name, maxSwing: EX[cur].maxSwing,
   };
   session = { native: true, stop: false, before: summarize(loadLog()) };
   $('run').classList.add('on');
@@ -673,10 +777,13 @@ window.onNativeSession = st => {
     mergePending();
     renderHistory();
     if (st.message) alert(st.message);
-    if (st.done && st.done.length && before) celebrate(before, summarize(loadLog()));
+    if (st.done && st.done.length && before) celebrate(before, summarize(loadLog(), exOf(st)), exOf(st));
     return;
   }
-  if (!session) session = { native: true, stop: false, before: summarize(loadLog()) };
+  if (!session) {   // トレーニング中に画面が作り直されたとき
+    if (cur !== exOf(st)) selectEx(exOf(st));
+    session = { native: true, stop: false, before: summarize(loadLog()) };
+  }
   $('run').classList.add('on');
   $('rNext').style.display = st.phase === 'wait' ? 'block' : 'none';
   if (st.phase !== 'countdown') $('rWarn').textContent = '';
@@ -684,7 +791,7 @@ window.onNativeSession = st => {
   switch (st.phase) {
     case 'countdown': show('ポケットに入れて構える', st.remain, setText); checkVolume(); break;
     case 'still': show('止まるのを待つ', '…', setText); break;
-    case 'count': show('転がす', st.count, setText); break;
+    case 'count': show(EX[exOf(st)].act, st.count, setText); break;
     case 'rest': show('休み', st.remain, `次は ${st.set + 1} / ${st.sets} セット\nほかのアプリを使ってOK。終わったら8秒後に次のセットが始まる`); break;
     case 'wait': show('休み終わり', '', `次は ${st.set + 1} / ${st.sets} セット`); break;
   }
@@ -725,7 +832,7 @@ $('run').addEventListener('pointerleave', holdUp);
 $('share').addEventListener('click', async () => {
   const text = historyText() || '記録なし';
   try {
-    if (navigator.share) await navigator.share({ title: '腹筋ローラーの記録', text });
+    if (navigator.share) await navigator.share({ title: 'トレーニングの記録', text });
     else { await navigator.clipboard.writeText(text); alert('コピーした'); }
   } catch {}
 });
@@ -736,21 +843,22 @@ $('clear').addEventListener('click', () => {
 // ---------- 使い方 ----------
 const GUIDE = [
   ['このアプリについて', `
-    <p style="margin-top:0">スマホをズボンの前ポケットに入れて転がすと、太ももの傾きの変化で回数を数える。</p>
+    <p style="margin-top:0">スマホをズボンの前ポケットに入れてやると、太ももの傾きの変化で回数を数える。腹筋ローラー・腕立て・スクワットに対応。</p>
+    <p>曜日ごとのメニューを決めておくと、「今日は◯◯の日」と出る。別の種目に変えて始めてもいい。</p>
     <p>1回ごとに「ブッ」とバイブ＋「ピッ」と音。5回ごとに「ブブッ」。画面を見なくていい。</p>`],
-  ['最初に一度だけ：調整', `
+  ['種目ごとに一度だけ：調整', `
     <ol>
-      <li>下のほうの「調整」にある <b>自動で調整する</b> を押す</li>
-      <li>5秒のあいだにポケットに入れて、いつもの姿勢で構える（膝コロでも立ちコロでも）</li>
-      <li>ブッと鳴ったら、10秒のあいだに2回転がす</li>
+      <li>上で種目を選んで、下のほうの「調整」にある <b>自動で調整する</b> を押す</li>
+      <li>5秒のあいだにポケットに入れて、いつもの始めの姿勢で構える</li>
+      <li>ブッと鳴ったら、10秒のあいだに2回やる</li>
       <li>終わると、1回と数える角度が決まる</li>
     </ol>
     <p>数え漏れや数えすぎが多いときは、これをやり直す。</p>`],
   ['トレーニング', NATIVE ? `
     <ol>
-      <li>回数・セット数・休みを決めて <b>はじめる</b>（ホーム画面のウィジェットをタップしても始まる）</li>
+      <li>回数・セット数・休みを決めて <b>はじめる</b>（ホーム画面のウィジェットをタップすると、今日の種目がすぐ始まる）</li>
       <li>8秒のあいだに、画面を消してポケットに入れて構える</li>
-      <li>ブッと鳴ったら転がす。画面が消えていても数える</li>
+      <li>ブッと鳴ったら始める。画面が消えていても数える</li>
       <li>目標の回数で休みに入る。休みのあいだは、ほかのアプリを使ってOK</li>
       <li>休みが終わると鳴って、8秒後に次のセットが勝手に始まる。ポケットに入れたままでいい</li>
       <li>ほかのアプリを使っていたときにこの画面へ戻すには、下のほうの「休み終わり」で一度だけ許可する</li>
@@ -758,13 +866,13 @@ const GUIDE = [
     <ol>
       <li>回数・セット数・休みを決めて <b>はじめる</b></li>
       <li>8秒のあいだにポケットに入れて構える（2セット目からは3秒）</li>
-      <li>ブッと鳴ったら転がす。画面は消さずにそのまま</li>
+      <li>ブッと鳴ったら始める。画面は消さずにそのまま</li>
       <li>目標の回数で終わり。休みのカウントのあと、次のセット</li>
     </ol>`],
   ['やめるとき・記録', `
     <p style="margin-top:0">途中でやめるときは、画面を <b>1.5秒長押し</b>${NATIVE ? '（通知の「やめる」でもいい）' : ''}。ポケットの中で触れても止まらないようにしてある。</p>
     <p>記録は自動で残る。日付をタップすると、その日の記録だけ消せる。</p>
-    <p>週の目標を達成した週が続くと「連続」が増える。アプリでは、まだやっていない日の20時に通知が来る。</p>
+    <p>週の目標を達成した週が続くと「連続」が増える。アプリでは、まだやっていない日の20時に通知が来る（休息の日は来ない）。</p>
     <p>この説明は、右上の「使い方」からいつでも見られる。</p>`],
 ];
 let guidePage = 0;
@@ -787,11 +895,11 @@ $('guideOpen').addEventListener('click', () => showGuide(0));
 if (!localStorage.getItem('abcounter.guide.v1')) showGuide(0);
 
 loadSettings();
-showThresholds();
+renderPlanEdit();
 if (NATIVE && NATIVE.startSession)
   $('startHint').textContent = '8秒後に「ブッ」と鳴ったら開始。画面は消していい。休みのあいだは、ほかのアプリを使ってOK。';
 mergePending();
-renderHistory();
+selectToday();
 syncNative();
 // トレーニング中に画面が作り直されたら、続きを表示する
 if (NATIVE && NATIVE.sessionState) {

@@ -15,7 +15,7 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 
-/** 毎日20時の通知。その日もうやっていたら鳴らさない。 */
+/** 毎日20時の通知。その日もうやっていたら、または休息の日なら鳴らさない。 */
 object Reminder {
     private const val CHANNEL = "reminder"
     private const val NOTIFY_ID = 1
@@ -74,6 +74,8 @@ object Reminder {
     fun notifyIfNeeded(context: Context) {
         val s = Store.summary(context)
         if (s.doneToday) return
+        val menu = Store.menuOf(context)
+        if (menu == Store.Menu.REST) return
         if (Build.VERSION.SDK_INT >= 33 &&
             context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
@@ -84,7 +86,7 @@ object Reminder {
         )
         val n = Notification.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_notify)
-            .setContentTitle("腹筋ローラー")
+            .setContentTitle("今日は${menu.fullName}の日")
             .setContentText(message(s))
             .setContentIntent(open)
             .setAutoCancel(true)

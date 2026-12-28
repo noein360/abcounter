@@ -328,6 +328,10 @@ class MainActivity : ComponentActivity() {
             else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
 
+        /** 曜日のメニュー（月〜日の7つ）。ウィジェットと通知が「今日は◯◯の日」を出すのに使う */
+        @JavascriptInterface
+        fun onPlanChanged(planJson: String) = Store.savePlan(this@MainActivity, planJson)
+
         @JavascriptInterface
         fun onLogChanged(logJson: String, weekGoal: Int) {
             val ctx = this@MainActivity

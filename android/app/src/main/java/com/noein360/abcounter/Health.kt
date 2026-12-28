@@ -9,7 +9,7 @@ import androidx.health.connect.client.records.metadata.Metadata
 import java.time.Instant
 import java.time.ZoneId
 
-/** ヘルスコネクト経由で、ローラーをやった記録を Google Health に残す */
+/** ヘルスコネクト経由で、トレーニングの記録を Google Health に残す */
 object Health {
     val PERMISSIONS = setOf(HealthPermission.getWritePermission(ExerciseSessionRecord::class))
 
@@ -23,7 +23,7 @@ object Health {
     }
 
     /** 1回の運動（何セットか）を、筋トレのセッションとして書き込む */
-    suspend fun recordSession(context: Context, startMs: Long, endMs: Long, reps: List<Int>): Boolean {
+    suspend fun recordSession(context: Context, startMs: Long, endMs: Long, reps: List<Int>, title: String = "腹筋ローラー"): Boolean {
         if (!granted(context)) return false
         val start = Instant.ofEpochMilli(startMs)
         val end = Instant.ofEpochMilli(maxOf(endMs, startMs + 1000))
@@ -35,7 +35,7 @@ object Health {
             endZoneOffset = zone.getOffset(end),
             metadata = Metadata.activelyRecorded(Device(type = Device.TYPE_PHONE)),
             exerciseType = ExerciseSessionRecord.EXERCISE_TYPE_STRENGTH_TRAINING,
-            title = "腹筋ローラー",
+            title = title,
             notes = "${reps.joinToString("・")}回（計${reps.sum()}回）",
         )
         HealthConnectClient.getOrCreate(context).insertRecords(listOf(record))

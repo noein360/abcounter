@@ -8,7 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.widget.RemoteViews
 
-/** ホーム画面のウィジェット：今週の達成、連続の週、今日やったか */
+/** ホーム画面のウィジェット：今日の種目、今週の達成、連続の週、今日やったか */
 class AbWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         ids.forEach { manager.updateAppWidget(it, views(context)) }
@@ -27,13 +27,14 @@ class AbWidget : AppWidgetProvider() {
 
         private fun views(context: Context): RemoteViews {
             val s = Store.summary(context)
+            val menu = Store.menuOf(context)
             val v = RemoteViews(context.packageName, R.layout.widget)
-            v.setTextViewText(R.id.week, "${s.weekDone}/${s.goal}")
+            v.setTextViewText(R.id.week, "${menu.shortName} ${s.weekDone}/${s.goal}")
             val todayIndex = java.time.LocalDate.now().dayOfWeek.value - 1  // 月=0
             DOTS.forEachIndexed { i, id ->
                 val bg = when {
                     s.week[i] -> R.drawable.dot_on
-                    i == todayIndex -> R.drawable.dot_today  // 今日まだ：オレンジの枠
+                    i == todayIndex && menu != Store.Menu.REST -> R.drawable.dot_today  // 今日まだ：オレンジの枠
                     else -> R.drawable.dot_off
                 }
                 v.setInt(id, "setBackgroundResource", bg)

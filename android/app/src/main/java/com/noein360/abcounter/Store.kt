@@ -31,6 +31,29 @@ object Store {
         prefs.edit().putString(KEY_LOG, arr.toString()).apply()
     }
 
+    // ---------- 曜日のメニュー ----------
+    private const val KEY_PLAN = "plan"
+    private val DEFAULT_PLAN = listOf("roller", "pushup", "squat", "roller", "pushup", "squat", "rest")
+
+    /** 種目。fullName は通知に、shortName は狭いウィジェットに出す */
+    enum class Menu(val id: String, val fullName: String, val shortName: String) {
+        ROLLER("roller", "腹筋ローラー", "ローラー"),
+        PUSHUP("pushup", "腕立て", "腕立て"),
+        SQUAT("squat", "スクワット", "スクワット"),
+        REST("rest", "休息", "休息"),
+    }
+
+    fun savePlan(context: Context, planJson: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_PLAN, planJson).apply()
+    }
+
+    fun menuOf(context: Context, day: LocalDate = LocalDate.now()): Menu {
+        val i = day.dayOfWeek.value - 1  // 月=0
+        val saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_PLAN, null)
+        val id = runCatching { JSONArray(saved).getString(i) }.getOrNull()
+        return Menu.entries.find { it.id == id } ?: Menu.entries.first { it.id == DEFAULT_PLAN[i] }
+    }
+
     data class Summary(
         val goal: Int,
         val weekDone: Int,
